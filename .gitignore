@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.tmp/
+node_modules/
+.worktrees/
+__pycache__/
+*.pyc
+.pytest_cache/
+.reverse-learn/
