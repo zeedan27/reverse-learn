@@ -105,3 +105,33 @@
   - **5. Cross-Slice Seam Contracts & Blocking Edges (`HIGH`):** Resolved in `task_plan.md` §3.0 (canonical ownership, `Consumes / Produces` per slice, and Merge vs. Phase 5 Deploy blockers separated).
 - **Hard Halt Respected:** Zero application code written in `skills/`, `src/`, `tools/`, `tests/`, or `architecture/` SOPs.
 - **Status:** **Stopped at Phase 3 Plan Expansion & Consistency Audit** awaiting user sign-off on `[AUDIT-D01]`/`[AUDIT-D02]` schema alignment and approval to execute Batch 1 (Slices `3.1`–`3.2`).
+
+---
+
+## Cycle 1 — Phase 3, Slice 3.1: `rl_tool.py` Core Infrastructure & `recon` Engine (2026-12-20)
+- **Pre-Slice Docs Baseline Commit:** `5d0e027` (`docs: record Phase 3 plan expansion and pre-build consistency audit`).
+- **Artifacts Created/Updated:**
+  - `architecture/cli-engine.md` (Layer 1 SOP: envelope/exit contract, `is_secret_filename`, `resolve_safe_path`, `redact_secrets`, `write_json_atomic`, `read_json_untrusted`, `run_git`, `recon` walk/caps/manifests/git/size-trimming).
+  - `skills/reverse-learn/scripts/rl_tool.py` (Python `>= 3.10` stdlib only; `0` third-party imports).
+  - `tests/test_rl_recon.py` (`14` real-repo & helper tests).
+- **TDD & Latency Ruling:**
+  - RED verified: `8 failures, 5 errors` (`rl_tool.py` absent).
+  - `Ruling:` Initial `os.walk` took `8.01s` and sequential `os.scandir` took `6.18s` on 5,000 temp files due to Windows NTFS/Defender per-open latency (`walk=0.042s`, `seq_read=8.430s`, `pool8_read=1.210s`). Added bounded stdlib `concurrent.futures.ThreadPoolExecutor(max_workers=min(8, (os.cpu_count() or 4) * 2))` for read-only `_count_nonempty_loc` when `>= 64` non-secret files are collected; secret filtering stays single-threaded *before* `stat()`/queuing and aggregation stays single-threaded deterministic.
+- **Adversarial & Blind Review + Round 2 Interdiff Findings Closed:**
+  - Dispatched fresh read-only `Contract Adversarial Reviewer` + `Blind Code Reviewer` (Round 1) and `Round 2 Interdiff Reviewer`:
+    - NTFS junction/reparse-point skip in walk and write refusal on `.reverse-learn` (including broken junctions/symlinks); manifest reparse check ordered before `is_file()`.
+    - Fixed quadratic ReDoS in `_SECRET_PATTERNS` (64 KB probe now `0.021s` total across all 6 patterns), prefixed env vars, empty-user URLs, short `Bearer`, quoted spaces, unclosed quotes, JSON `"api_key"`, truncated PEM, `_cap_and_decode` redact-before-append marker preservation, `RLToolError` `super().__init__(safe_message)` + recursive `details` redaction, and `pyproject.toml` PEP 508 credential redaction.
+    - Extended secret denylist (`id_ed25519*`, `id_ecdsa*`, `.envrc`, `.npmrc`, `*.pfx`, `*credentials*.yaml/.yml`).
+    - Hardened `resolve_safe_path` (`allow_absolute_inside_repo=True` pre-resolution `..` rejection, drive-relative `C:rel`, post-resolution relative symlink check).
+    - Hardened `read_json_untrusted` (`UnicodeDecodeError`, `NaN`/`Infinity`, `bool`-as-`int`/`float`) & `write_json_atomic` (`allow_nan=False`, `O_EXCL` ownership flag).
+    - Fixed Python 3.10 `_parse_toml_fallback` (linear-time multiline array bracket state with quoted `]`, unescaped `\"`/`\\`, `[[array_of_tables]]` isolation, quoted dotted headers, dotted keys).
+    - Fixed `MAX_WALK_FILES` boundary `truncated` flag, `git -c core.quotepath=false`, 64 KB `git log` truncation handling, manifest `MAX_LOC_FILE_BYTES` bound, `requirements.txt` URL skipping, empty `--repo` rejection, direct-child `.github/workflows/*.yml`, `_trim_recon_to_budget` name cap & `(-loc, name)` sort, removed unowned `# type: ignore[override]`.
+    - Split vacuous PEM test into independent assertions and patched both `builtins.open` and `io.open`.
+- **Fresh Verification Evidence:**
+  - `python -m unittest discover -s tests -p "test_*.py" -v` → `Ran 14 tests in 14.533s` — `OK` (`exit 0`, includes 5,000-file `<= 5.0s` latency & `total_loc == 5000` assertion).
+  - `RL_FAST_CHECK=1 python -m unittest discover -s tests -p "test_*.py" -v` → `Ran 14 tests in 10.534s` — `OK (skipped=1)` (`exit 0`).
+  - `python -m compileall -q skills/ tests/` → `exit 0` (no output).
+  - `python skills/reverse-learn/scripts/rl_tool.py --help` → `exit 0`.
+  - Regex 64 KB linear-time probe: `pat[0..5]` `0.0001s`–`0.0094s` (`0.021s` total).
+- **Schema Sync Pending Before Slice 3.2:** `architecture/schemas.md` intentionally left untouched in Slice 3.1; awaiting user sign-off on `[AUDIT-D01]` (`verify-cite --check-tags`) and `[AUDIT-D02]` (`state update` flags).
+- **Commit:** `feat(cli): add rl_tool core infrastructure and deterministic recon engine` (this commit).

@@ -94,11 +94,11 @@
   4. Git & non-git behavior: idempotent `.git/info/exclude` (single `.reverse-learn/` entry across repeated runs), git commit count/latest date/hotspots, clean fallback on non-git repo (`is_git_repo: false`, `exit 0`), and `INV-01` parent `git status --porcelain` untouched.
   5. Bounds & error paths: `INV-04` trims `recon.json` to `<= 24,576` UTF-8 bytes with `"truncated": true` on large synthetic repo; `<= 5.0 s` on synthetic 5,000-file repo (skipped only when `RL_FAST_CHECK=1`); missing `--repo` returns `exit 3` (`ERR_REPO_NOT_FOUND`).
 - **Steps:**
-  - [ ] Write `architecture/cli-engine.md` SOP (core helpers, `recon`, security boundaries, error envelopes).
-  - [ ] Write failing `tests/test_rl_recon.py` and verify RED (`python -m unittest tests/test_rl_recon.py -v`).
-  - [ ] Implement `skills/reverse-learn/scripts/rl_tool.py` core infrastructure + `recon`; verify GREEN + `compileall`.
-  - [ ] Run Guard-the-Bar + fresh read-only adversarial review **+ blind pass**; fix findings.
-  - [ ] Flush `task_plan.md` (`[x]`), `progress.md`, and named-file Conventional Commit.
+  - [x] Write `architecture/cli-engine.md` SOP (core helpers, `recon`, security boundaries, error envelopes).
+  - [x] Write failing `tests/test_rl_recon.py` and verify RED (`python -m unittest tests/test_rl_recon.py -v`).
+  - [x] Implement `skills/reverse-learn/scripts/rl_tool.py` core infrastructure + `recon`; verify GREEN + `compileall`.
+  - [x] Run Guard-the-Bar + fresh read-only adversarial review **+ blind pass**; fix findings.
+  - [x] Flush `task_plan.md` (`[x]`), `progress.md`, and named-file Conventional Commit.
 
 ### Slice 3.2 — Deterministic Citation Verifier (`rl_tool.py verify-cite`) *(One-Way Door: Blind Review Pass Required)*
 - **Files (`2` code + `1` SOP):** `architecture/cli-engine.md` (update), `skills/reverse-learn/scripts/rl_tool.py` (edit), `tests/test_rl_verify_cite.py` (new).
