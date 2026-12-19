@@ -70,3 +70,38 @@
 - **2.5 Non-Applicable Layers:** Remote DB, Auth/OAuth, External APIs/webhooks/crons, Error collector, and `/browser` confirmed `N/A` (right-sized per `findings.md`).
 - **2.6 Cleanup & Baseline Commit:** Deleted `.tmp/handshake/` (`handshake_exists=False`). Ready for named-file baseline commit and Phase 2 Checkpoint stop.
 - **Hard Halt Respected:** Zero application code written in `skills/`, `src/`, `tools/`, or `tests/`.
+
+---
+
+## Cycle 1 — Phase 3 Plan Expansion & Pre-Build Consistency Audit (2026-12-19)
+- **Required Phase 3 References & Active Skills Read in Full Before Planning:**
+  - S.C.O.P.E. references: `scope/SKILL.md`, `references/stack-matrix.md`, `references/spec-and-convergence.md`, `references/review-and-quality.md`, `references/caching-and-scaling.md`, `references/ai-and-agents.md`, `references/skills-and-safety.md`.
+  - Active skills: `test-driven-development` (+ `writing-good-tests.md`), `requesting-code-review` (+ `code-reviewer.md`), `verification-before-completion`, `systematic-debugging`, `.agents/skills/skill-creator` (+ `references/schemas.md`, `scripts/quick_validate.py`, `scripts/package_skill.py`).
+  - Confirmed `supabase`, `stripe-best-practices`, Layer 6/9/10, and Layer 1 UI skills are `N/A`; `subagent-driven-development` deferred for T1 sequential `1–2`-slice batch execution (active skill count stays at `6`).
+- **Phase 3 Plan Expanded (`task_plan.md`):**
+  - Mapped 9 vertical slices (`3.1`–`3.9`, max `2` code files per slice vs. `<= 5` ceiling) + `3.10` append-only Pre-Checkpoint Convergence Audit:
+    - `3.1`: Core CLI engine + `rl_tool.py recon` (SOP + TDD + blind review pass)
+    - `3.2`: `rl_tool.py verify-cite` (TDD + blind review pass) → *Slice-Batch Checkpoint 1*
+    - `3.3`: `rl_tool.py sandbox` (TDD + blind review pass)
+    - `3.4`: `rl_tool.py state` & Leitner mastery engine (TDD) → *Slice-Batch Checkpoint 2*
+    - `3.5`: `architecture/skill-pedagogy.md` + `SKILL.md` + Phases `00`–`03`
+    - `3.6`: Phases `04`–`06` + `SYLLABUS` / `DECISION_CARD` / `DEFENSE_SHEET` templates → *Slice-Batch Checkpoint 3*
+    - `3.7`: 3 CS-to-Stack bridges + `pillars-security-cs-pivots.md` + `canonical-registry.md` + `evals/evals.json`
+    - `3.8`: `architecture/tooling-and-ci.md` + `tools/check.py` (activates strict `typecheck-at-stop` hook) → *Slice-Batch Checkpoint 4*
+    - `3.9`: `tools/install.py` (TDD + blind review pass) → `3.10` Convergence Audit
+  - Kept Phases 4–5 as high-level placeholders.
+- **Strictly Read-Only Pre-Build Consistency Audit (`spec-and-convergence.md`, Section 4):**
+  - **1. Constitution & Gate Conflicts (`CRITICAL`):** `0` findings. All 9 slices obey Scope Gate (`<= 2` code files), TDD, named-file commits, zero `.env` reads, and zero mutations to real `~/.reverse-learn/`, `~/.gemini/`, `~/.claude/`.
+  - **2. Requirement, Schema, Threat & Screen Coverage (`HIGH`):** `100%` mapped (`REQ-01..07`, `INV-01..04`, `T-01..07`, all 5 JSON schemas, all 18 Section 1.1 files, both `tools/*.py`, all 5 Non-Goals/Policy Refusals; UI screens `N/A`).
+  - **3. Cross-Artifact Drift (`HIGH` / `MEDIUM` / `LOW`):**
+    - `HIGH` `[AUDIT-D01]`: `findings.md` L33 specifies optional `verify-cite --check-tags` (`[V]`/`[C]`/`[I]`), omitted from `architecture/schemas.md` L90. *Action:* Ask user confirmation to add `[--check-tags]` to `architecture/schemas.md` L90 before Slice `3.1`.
+    - `HIGH` `[AUDIT-D02]`: `architecture/schemas.md` L102 `state update` omits CLI flags to write `golden_paths`, register new `modules` (`id:tier:title`), or pass `--home-dir <path>` (required by L43/L179/L192). *Action:* Ask user confirmation to add optional `[--home-dir <path>] [--add-golden-path <slug>] [--register-module <id:tier:title>]` to `architecture/schemas.md` L102 before Slice `3.1`.
+    - `MEDIUM` `[AUDIT-D03]` *(Resolved in `task_plan.md`)*: Python `3.10` lacks `tomllib` and `datetime.UTC`, and `quick_validate.py` uses default encoding (`cp1252` on Windows). Locked `datetime.timezone.utc`, Python `3.10`-safe TOML fallback, ASCII-safe `SKILL.md`, and `PYTHONUTF8=1`/`PYTHONIOENCODING=utf-8` in `tools/check.py`.
+    - `MEDIUM` `[AUDIT-D04]` *(Resolved in `task_plan.md`)*: Sequenced `tools/check.py` in Slice `3.8` (after all 18 skill files exist) so `.agents/hooks.json` `typecheck-at-stop` stays green via `compileall` during Slices `3.1`–`3.7` and promotes cleanly to strict `python tools/check.py --fast` in Slice `3.8`; defined `--fast` vs. full `check`.
+    - `MEDIUM` `[AUDIT-D05]` *(Resolved in `task_plan.md`)*: Disambiguated `verify-cite` exit `2` (hostile `--target` argument) vs. exit `1` (`ERR_BROKEN_CITATIONS` with machine-readable `reason` per offending citation) reconciling `schemas.md` L92 and `REQ-03` L283.
+    - `LOW` `[AUDIT-D06]` *(Resolved in `task_plan.md`)*: Explicitly pinned `architecture/schemas.md` names over legacy `MASTER_PLAN.md` draft names; allowed additive optional manifest keys (`pyproject_toml`, `requirements_txt`, `cargo_toml`) in `recon.json` under `schemas.md` L78 & `INV-04`.
+    - Open `[NEEDS CLARIFICATION: ...]` tags: `0`.
+  - **4. Unmapped Slices (`MEDIUM`):** `0` findings (zero gold-plating).
+  - **5. Cross-Slice Seam Contracts & Blocking Edges (`HIGH`):** Resolved in `task_plan.md` §3.0 (canonical ownership, `Consumes / Produces` per slice, and Merge vs. Phase 5 Deploy blockers separated).
+- **Hard Halt Respected:** Zero application code written in `skills/`, `src/`, `tools/`, `tests/`, or `architecture/` SOPs.
+- **Status:** **Stopped at Phase 3 Plan Expansion & Consistency Audit** awaiting user sign-off on `[AUDIT-D01]`/`[AUDIT-D02]` schema alignment and approval to execute Batch 1 (Slices `3.1`–`3.2`).

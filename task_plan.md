@@ -65,8 +65,166 @@
   - Inspect `git status` and `git diff --staged` (confirming zero secrets, zero leaked home paths, and zero code in `skills/` or `tools/`), stage **named Phase 0–2 docs/config files only** (never `git add .`), and create a clean baseline Conventional Commit so Phase 3 starts from a valid `HEAD`.
   - Log all handshake evidence in `progress.md`, update `AGENTS.md` `Current Cycle & Phase`, and **STOP at Phase 2 Checkpoint** awaiting explicit user sign-off before reading Phase 3 skills and expanding Phase 3.
 
-## Phase 3: Organization — 3-Layer Build (Macro Placeholder — Expand After Phase 2)
-- [ ] Author `architecture/` SOPs and build `skills/reverse-learn/` (`SKILL.md`, `scripts/rl_tool.py`, `references/`, `templates/`, `evals/`), `tools/check.py`, `tools/install.py`, and `tests/` via TDD vertical slices (`<= 5` code files/slice) with Pre-Build Consistency Audit, Guard-the-Bar adversarial review, and Pre-Checkpoint Convergence Audit.
+## Phase 3: Organization — 3-Layer Build (Expanded — Awaiting Approval to Start Slice 3.1)
+> **Loaded Skills & References Before Planning:** `scope/SKILL.md`, `references/stack-matrix.md`, `references/spec-and-convergence.md`, `references/review-and-quality.md`, `references/caching-and-scaling.md`, `references/ai-and-agents.md`, `references/skills-and-safety.md`, `test-driven-development/SKILL.md` (+ `writing-good-tests.md`), `requesting-code-review/SKILL.md` (+ `code-reviewer.md`), `verification-before-completion/SKILL.md`, `systematic-debugging/SKILL.md`, and `.agents/skills/skill-creator/SKILL.md` (+ `references/schemas.md`, `scripts/quick_validate.py`, `scripts/package_skill.py`).
+> *(Stack-conditional `supabase`, `stripe-best-practices`, Layer 6/9/10, and Layer 1 UI skills are `N/A` per `findings.md`. Conditional `subagent-driven-development` is omitted for this T1 sequential `1–2`-slice batch build so active skill count stays at `6` and `rl_tool.py` / `task_plan.md` edits never collide.)*
+> **Execution Guardrails:** Update governing `architecture/` SOP *before* code; strict TDD (`write failing test -> verify fail -> implement -> verify pass -> refactor -> Guard-the-Bar & fresh read-only adversarial review -> flush task_plan.md/progress.md -> named-file commit`); `<= 2` code files per slice (`<= 5` ceiling); pause at **Slice-Batch Checkpoints** every `1–2` slices; zero mutations to real `~/.reverse-learn/`, `~/.gemini/`, or `~/.claude/` during tests.
+
+### 3.0 Cross-Slice Seam Map, Canonical Ownership & Merge vs. Deploy Edges
+- **Single Canonical Schema Authority:** `architecture/schemas.md` owns all JSON schemas (`profile.json`, `mastery.json`, `state.json`, `recon.json`, `question-bank.json`), CLI envelopes (`{"ok", "command", "data"|"error"}`), exit codes (`0`–`3`), and `error.code` values. Legacy `MASTER_PLAN.md` field names (`version`, `last_updated`, `state set`, `verify-cite --file`, `in_progress`) are explicitly banned.
+- **Single Canonical CLI Runtime Seam:** `skills/reverse-learn/scripts/rl_tool.py` (Python `>= 3.10` stdlib only — using `datetime.timezone.utc` and a Python `3.10`-safe TOML fallback when `tomllib` is absent) owns shared constants, `resolve_safe_path`, `redact_secrets`, `write_json_atomic`, `read_json_untrusted`, and `run_git`. Slices `3.2`–`3.4` extend these shared helpers in place with zero parallel copies.
+- **Windows / `quick_validate.py` Seam:** `skills/reverse-learn/SKILL.md` stays strictly UTF-8 no-BOM and ASCII-safe (no `≤`/`→`/`—`) so `quick_validate.py`'s default-encoding `read_text()` never throws `UnicodeDecodeError` on Windows `cp1252`; `tools/check.py` passes `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8` when invoking `quick_validate.py` / `package_skill.py`.
+- **Hook Activation Timing & `--fast` Seam:** `tools/check.py` is created in Slice `3.8` *after* all 18 files in `architecture/schemas.md` Section 1.1 exist (Slices `3.1`–`3.7`). Thus `.agents/hooks.json` (`typecheck-at-stop`) uses its `compileall` fallback cleanly during Slices `3.1`–`3.7`, then automatically upgrades to full-strict `python tools/check.py --fast` in Slice `3.8` with zero weakened checks. `--fast` executes checks `(1)`–`(4)` + all fast unit/seam tests (skipping only the 5,000-file latency benchmark via `RL_FAST_CHECK=1`); full `python tools/check.py` runs `(1)`–`(5)` including the 5,000-file `<= 5.0 s` check.
+- **Merge Blockers vs. Deploy Blockers:**
+  - *Phase 3 Merge Blockers:* All 9 slices green; `python tools/check.py` (`exit 0`), `compileall` clean, `package_skill.py` `.skill` zip clean (excluding `evals/`), fresh read-only adversarial review clean (plus blind pass on one-way-door security/worktree/installer Slices `3.1`, `3.2`, `3.3`, `3.9`), and Pre-Checkpoint Convergence Audit `Converged`. Additive CLI flags (`--check-tags`, `--home-dir`, `--add-golden-path`, `--register-module`, `--copy-env`) default to safe/no-op behavior.
+  - *Phase 5 Deploy / Target-Acceptance Blockers (Not Phase 3 Merge Blockers):* GitHub remote + pinned `.github/workflows/ci.yml` (`ubuntu-latest` + `windows-latest`), user-approved global install into `~/.gemini/config/skills/reverse-learn` and `~/.claude/skills/reverse-learn`, and **Co-Pilot Live Verification** on a real portfolio repo.
+- **Pending Law-Doc Sync (Flagged by Pre-Build Consistency Audit — Confirm Before Slice 3.1):**
+  - `[AUDIT-D01]` Confirm adding optional `[--check-tags]` to `architecture/schemas.md` L90 `verify-cite` signature (syncing with `findings.md` L33).
+  - `[AUDIT-D02]` Confirm adding optional `[--home-dir <path>] [--add-golden-path <slug>] [--register-module <id:tier:title>]` to `architecture/schemas.md` L102 `state update` signature (so Phase 1 & Phase 4 populate `golden_paths` and `modules` deterministically via CLI).
+
+---
+
+### Slice 3.1 — CLI Core Infrastructure & `recon` Engine (`rl_tool.py` Part 1) *(One-Way Door: Blind Review Pass Required)*
+- **Files (`2` code + `1` SOP):** `architecture/cli-engine.md` (new SOP), `skills/reverse-learn/scripts/rl_tool.py` (new), `tests/test_rl_recon.py` (new).
+- **Seam Contract:** *Consumes* `architecture/schemas.md` §§2.1–2.4, 3.4 & `findings.md` `T-01..T-07`; *Produces* canonical JSON envelope/exit router (`0`–`3`), `resolve_safe_path`, `redact_secrets`, `write_json_atomic`, `read_json_untrusted`, `run_git`, and `rl_tool.py recon --repo <path>` → `<repo>/.reverse-learn/recon.json` (`<= 24,576` bytes) + idempotent `.git/info/exclude`.
+- **TDD Test Cases (Real Temp Git & Non-Git Repos, Literal Expectations):**
+  1. `REQ-01` (`T-02`): `.env`, `.env.local`, `key.pem`, `priv.key`, `id_rsa`, `cert.p12`, `gcp_credentials.json` recorded in `secret_files_present_unopened` with zero byte reads and zero secret leakage in `recon.json`/stdout.
+  2. `REQ-02`: `.env.example` / `.env.sample` / `.env.template` extract valid identifier keys left of `=` only; values and malformed keys discarded.
+  3. Manifest & LOC parsing: parses `package.json` (`scripts`, `dependencies`, `dev_dependencies`), `pyproject.toml` (Python 3.10-safe), `requirements.txt`, `Cargo.toml`, detects `tsconfig.json`/`prisma/schema.prisma`/`Dockerfile`/`docker-compose.yml`/`.github/workflows/*.yml`, skips vendor/build dirs, binary NUL-byte files, and `> 1 MB` files (`T-05`).
+  4. Git & non-git behavior: idempotent `.git/info/exclude` (single `.reverse-learn/` entry across repeated runs), git commit count/latest date/hotspots, clean fallback on non-git repo (`is_git_repo: false`, `exit 0`), and `INV-01` parent `git status --porcelain` untouched.
+  5. Bounds & error paths: `INV-04` trims `recon.json` to `<= 24,576` UTF-8 bytes with `"truncated": true` on large synthetic repo; `<= 5.0 s` on synthetic 5,000-file repo (skipped only when `RL_FAST_CHECK=1`); missing `--repo` returns `exit 3` (`ERR_REPO_NOT_FOUND`).
+- **Steps:**
+  - [ ] Write `architecture/cli-engine.md` SOP (core helpers, `recon`, security boundaries, error envelopes).
+  - [ ] Write failing `tests/test_rl_recon.py` and verify RED (`python -m unittest tests/test_rl_recon.py -v`).
+  - [ ] Implement `skills/reverse-learn/scripts/rl_tool.py` core infrastructure + `recon`; verify GREEN + `compileall`.
+  - [ ] Run Guard-the-Bar + fresh read-only adversarial review **+ blind pass**; fix findings.
+  - [ ] Flush `task_plan.md` (`[x]`), `progress.md`, and named-file Conventional Commit.
+
+### Slice 3.2 — Deterministic Citation Verifier (`rl_tool.py verify-cite`) *(One-Way Door: Blind Review Pass Required)*
+- **Files (`2` code + `1` SOP):** `architecture/cli-engine.md` (update), `skills/reverse-learn/scripts/rl_tool.py` (edit), `tests/test_rl_verify_cite.py` (new).
+- **Seam Contract:** *Consumes* Slice `3.1` `resolve_safe_path` and envelope/exit router; *Produces* read-only `rl_tool.py verify-cite --repo <path> --target <file_or_dir> [--require-citations] [--check-tags]`.
+- **Disambiguated Exit Contract (`REQ-03`):** Invalid `--target` (outside `--repo`, traversal, symlink escape, Windows reserved basename/ADS) → `exit 2` (`ERR_PATH_OUTSIDE_REPO` / `ERR_UNSAFE_PATH`). Offending citations inside a valid `--target` → `exit 1` (`ERR_BROKEN_CITATIONS`) with `artifact`, `artifact_line`, `raw_citation`, and `reason` (`PATH_OUTSIDE_REPO`, `UNSAFE_PATH`, `FILE_NOT_FOUND`, `LINE_OUT_OF_RANGE`, `INVALID_LINE_RANGE`, `MISSING_EVIDENCE_TAG`, `NO_CITATIONS_FOUND`).
+- **TDD Test Cases (Real Temp Repos & Escape Fixtures, Literal Expectations):**
+  1. Valid inline single-line (`` `src/a.py:L1` ``), inline range (`` `src/a.py:L1-L3` ``), relative Markdown link (`[a](src/a.py#L1-L3)`), and in-repo `file:///` URI link pass (`exit 0`, exact `checked_count` & `files_scanned`).
+  2. Directory scanning across `.md` + `.json` files; `--require-citations` fails (`exit 1`, `NO_CITATIONS_FOUND`) on uncited artifact; `--check-tags` enforces `[V]`/`[C]`/`[I]` presence on cited lines/blocks when passed.
+  3. `REQ-03` / `T-01` hostile citations: `../../.ssh/id_rsa:L1`, sibling-prefix `../repo-other/a.py:L1`, absolute path `/etc/passwd:L1`, symlink pointing outside `--repo`, Windows reserved names (`CON:L1`, `nul.txt:L1`, `COM1:L1`), NTFS ADS (`src/a.py:secret:$DATA:L1`), missing file, `L0`, inverted `L5-L2`, and `Lend > line_count`.
+  4. Hostile `--target` escaping `--repo` or using reserved name returns `exit 2`; pure read-only check leaves zero writes inside `<repo>`.
+- **Steps:**
+  - [ ] Update `architecture/cli-engine.md` with `verify-cite` grammar and error taxonomy.
+  - [ ] Write failing `tests/test_rl_verify_cite.py` and verify RED.
+  - [ ] Implement `cmd_verify_cite` in `skills/reverse-learn/scripts/rl_tool.py`; verify full test suite GREEN + `compileall`.
+  - [ ] Run Guard-the-Bar + fresh read-only adversarial review **+ blind pass**; fix findings.
+  - [ ] Flush `task_plan.md` (`[x]`), `progress.md`, named-file commit, and **STOP at Slice-Batch Checkpoint 1** (Slices `3.1`–`3.2`).
+
+### Slice 3.3 — Isolated Git Worktree Sandbox (`rl_tool.py sandbox`) *(One-Way Door: Blind Review Pass Required)*
+- **Files (`2` code + `1` SOP):** `architecture/cli-engine.md` (update), `skills/reverse-learn/scripts/rl_tool.py` (edit), `tests/test_rl_sandbox.py` (new).
+- **Seam Contract:** *Consumes* Slice `3.1` `run_git`, `resolve_safe_path`, `write_json_atomic`, `read_json_untrusted`, `redact_secrets`; *Produces* `rl_tool.py sandbox <create|status|reset|remove> --repo <path> [--lab-id <slug>] [--copy-env]` managing `<repo>/.reverse-learn/sandbox` and syncing `state.json.sandbox` if `state.json` exists.
+- **TDD Test Cases (Real Temp Git Repos, Literal Expectations):**
+  1. Clean repo lifecycle (`create -> status -> edit in sandbox -> status -> reset -> remove`): sandbox resets/removes cleanly while parent `git status --porcelain` stays empty and unchanged (`INV-01`).
+  2. Dirty working-tree snapshot (`REQ-04`): uncommitted tracked modification in parent repo is captured via `git stash create` (`dirty_snapshot: true`), mounted in sandbox, and parent `git status --porcelain` + file bytes remain byte-for-byte identical across `create -> reset -> remove`.
+  3. Non-git directory (`ERR_NOT_GIT_REPO`, `exit 3`) and `0`-commit repo (`ERR_UNBORN_HEAD`, `exit 3`) perform **zero filesystem mutations** (`REQ-05`).
+  4. `T-03` worktree-file guard: spoofed `.reverse-learn/sandbox/.git/` directory or missing `.git` pointer file causes `reset` and `remove` to fail with `ERR_SANDBOX_INVALID` (`exit 3`) with zero deletes/checkouts; duplicate `create` returns `ERR_SANDBOX_EXISTS` (`exit 3`); second `remove` returns `exit 0` (`removed: false, already_absent: true`).
+  5. `T-02` & `T-04`: `.env` not copied unless `--copy-env` passed (never prints secret bytes; deleted on `remove` while parent `.env` stays intact); unsafe `--lab-id` rejected (`ERR_INVALID_ARGS`, `exit 2`); all `git` invocations use `shell=False` and `timeout <= 15s` (`INV-03`).
+- **Steps:**
+  - [ ] Update `architecture/cli-engine.md` with `sandbox` lifecycle and `T-03` worktree-pointer guard.
+  - [ ] Write failing `tests/test_rl_sandbox.py` and verify RED.
+  - [ ] Implement `cmd_sandbox` in `skills/reverse-learn/scripts/rl_tool.py`; verify full test suite GREEN + `compileall`.
+  - [ ] Run Guard-the-Bar + fresh read-only adversarial review **+ blind pass**; fix findings.
+  - [ ] Flush `task_plan.md` (`[x]`), `progress.md`, and named-file commit.
+
+### Slice 3.4 — Global & Per-Repo State + Cross-Repo Mastery Engine (`rl_tool.py state`)
+- **Files (`2` code + `1` SOP):** `architecture/cli-engine.md` (update), `skills/reverse-learn/scripts/rl_tool.py` (edit), `tests/test_rl_state.py` (new).
+- **Seam Contract:** *Consumes* Slice `3.1` atomic JSON helpers + Slice `3.3` `state.json.sandbox` shape; *Produces* `rl_tool.py state <init|show|update|mastery>` managing `~/.reverse-learn/{profile.json,mastery.json}` (via `--home-dir` / `REVERSE_LEARN_HOME` override) and `<repo>/.reverse-learn/state.json`.
+- **TDD Test Cases (Isolated Temp `--home-dir` & `REVERSE_LEARN_HOME`, Literal Expectations):**
+  1. `state init`: creates default CS-grad `profile.json`, empty `mastery.json`, and `state.json` (`schema_version: 1`); repeated `init` preserves existing `profile.json`/`mastery.json` unless `--overwrite` is passed.
+  2. `state update`: validates and persists `--phase` (`0..6`), `--active-module`, `--mode`, `--deadline` (`YYYY-MM-DD`), `--readiness` (`0.0..1.0`), `--demo-runnable`, `--run-cmd`, `--add-golden-path`, `--register-module <id:tier:title>`, `--unlock-module`, `--complete-module <id:score>`; invalid values exit `2` (`ERR_SCHEMA_INVALID` / `ERR_INVALID_ARGS`) leaving prior `state.json` intact.
+  3. `state mastery`: enforces concept regex `^[a-z0-9]+(\.[a-z0-9-]+)+$` (`<= 80` chars), `level 0..3`, deterministic Leitner transitions (`1->2->3->4->5` on `level >= 2`, reset to `1` on `level <= 1`) with intervals `+1d/+3d/+7d/+14d/+30d` (via injected date seam in Python unit test), deduplicated `seen_in_repos` (`<= 50`), and capped `recent_misses` (`<= 5` entries, `<= 200` chars, secret-redacted).
+  4. `REQ-06`: concept mastered (`level >= 2`) in Repo A surfaces in Repo B's `prior_mastered_concepts` on `state init` and `state show` (excluding `level <= 1` and Repo-B-only concepts); `state show` reports due spaced-retrieval concepts (`due_reviews`).
+  5. `INV-02` / `T-07` & untrusted reads: corrupt JSON or unsupported `schema_version` exits `2` (`ERR_CORRUPT_STATE`); additive unknown top-level fields are tolerated; simulated write failure leaves prior valid JSON untouched with zero leftover `.tmp-*` files.
+- **Steps:**
+  - [ ] Update `architecture/cli-engine.md` with `state` & Leitner scheduling rules.
+  - [ ] Write failing `tests/test_rl_state.py` and verify RED.
+  - [ ] Implement `cmd_state` in `skills/reverse-learn/scripts/rl_tool.py`; verify full test suite GREEN + `compileall`.
+  - [ ] Run Guard-the-Bar + fresh read-only adversarial review; fix findings.
+  - [ ] Flush `task_plan.md` (`[x]`), `progress.md`, named-file commit, and **STOP at Slice-Batch Checkpoint 2** (Slices `3.3`–`3.4`).
+
+### Slice 3.5 — Root `SKILL.md` & Phase Runbooks `00`–`03`
+- **Files (`0` code + `1` SOP + `5` skill docs):** `architecture/skill-pedagogy.md` (new SOP), `skills/reverse-learn/SKILL.md`, `skills/reverse-learn/references/phases/00-calibrate-and-recon.md`, `01-golden-paths.md`, `02-language-bridge.md`, `03-workflows-and-audit.md`.
+- **Seam Contract:** *Consumes* `rl_tool.py` CLI signatures (`recon`, `verify-cite`, `sandbox`, `state`) and `architecture/schemas.md` §§1.1–1.2, 4.1–4.2; *Produces* valid root skill router + Phases `00`–`03` protocols + explicit Non-Bug Policy Refusals & `T-06` untrusted-repo framing SOP.
+- **Verification Checks:**
+  - `SKILL.md`: `<= 100` lines, UTF-8 no-BOM, ASCII-safe, valid frontmatter (`name: reverse-learn`, `description` `50..1024` chars with zero `<`/`>` per `REQ-07`, `compatibility <= 500` chars); passes `PYTHONUTF8=1 python .agents/skills/skill-creator/scripts/quick_validate.py skills/reverse-learn`.
+  - Phases `00`–`03`: each `<= 140` lines, exact `rl_tool.py` subcommand flags (`--target`, `state update`), exact Section 4.2 artifact headings, `T-06` untrusted-repo rule, and valid relative file references.
+- **Steps:**
+  - [ ] Write `architecture/skill-pedagogy.md` SOP (Dual-Pace, Bi-Directional Bridge, 3-Tier Resources, `T-06` untrusted-repo boundary, Non-Bug Policy Refusals 1–5).
+  - [ ] Author `skills/reverse-learn/SKILL.md` and `references/phases/00`–`03`.
+  - [ ] Run `quick_validate.py` + line-budget/ASCII/link check + existing `unittest` suite.
+  - [ ] Run fresh read-only adversarial review (verifying zero contradictions against `architecture/schemas.md` & `findings.md`); fix findings.
+  - [ ] Flush `task_plan.md` (`[x]`), `progress.md`, and named-file commit.
+
+### Slice 3.6 — Phase Runbooks `04`–`06` & Output Templates (`SYLLABUS`, `DECISION_CARD`, `DEFENSE_SHEET`)
+- **Files (`0` code + `6` skill docs):** `skills/reverse-learn/references/phases/04-syllabus-and-cram.md`, `05-teach-and-lab.md`, `06-interview-dojo.md`, `skills/reverse-learn/templates/SYLLABUS.template.md`, `DECISION_CARD.template.md`, `DEFENSE_SHEET.template.md`.
+- **Seam Contract:** *Consumes* `SKILL.md` Phase Router (Slice `3.5`), `rl_tool.py` `sandbox`/`state`/`verify-cite`, and `architecture/schemas.md` §§3.5, 4.2; *Produces* Phases `04`–`06` (Dual-Pace Syllabus/Cram, `<= 350`-word Predict-Before-Reveal + Sandbox Break & Fix loop, BD 3-Layer Interview Dojo + `question-bank.json` + `>= 75%` readiness gate) and 3 canonical templates.
+- **Verification Checks:**
+  - Line budgets: Phases `04`–`06` `<= 140` lines each; `SYLLABUS.template.md <= 120` lines; `DECISION_CARD.template.md <= 80` lines; `DEFENSE_SHEET.template.md <= 150` lines.
+  - All Section 4.2 required headings present verbatim; `06-interview-dojo.md` matches `question-bank.json` fields (`schema_version`, `questions[].id/category/question/citations/cs_pivot/ideal_points/followups`).
+- **Steps:**
+  - [ ] Author `references/phases/04`–`06` and `templates/{SYLLABUS,DECISION_CARD,DEFENSE_SHEET}.template.md`.
+  - [ ] Verify line budgets, Section 4.2 heading parity, relative links, and existing `unittest` suite.
+  - [ ] Run fresh read-only adversarial review; fix findings.
+  - [ ] Flush `task_plan.md` (`[x]`), `progress.md`, named-file commit, and **STOP at Slice-Batch Checkpoint 3** (Slices `3.5`–`3.6`).
+
+### Slice 3.7 — CS-to-Stack Bridges, Production Pillars/CS-Pivots, Resource Registry & Baseline Evals
+- **Files (`0` code + `6` skill docs/data):** `skills/reverse-learn/references/bridges/cs-to-js-ts-react.md`, `cs-to-python-web.md`, `cs-to-rust-tauri.md`, `skills/reverse-learn/references/workflows/pillars-security-cs-pivots.md`, `skills/reverse-learn/references/resources/canonical-registry.md`, `skills/reverse-learn/evals/evals.json`.
+- **Seam Contract:** *Consumes* `SKILL.md` / Phases `02`, `03`, `05`, `06` references and `skill-creator/references/schemas.md` `evals.json` schema; *Produces* all 3 CS-to-Stack bridge catalogs (with False Friends), the 5 Production Pillars + 15 AI-code security traps + BD CS Viva Pivot matrix, the 3-Tier Grounded Resource hub registry (zero guessed deep URLs), and baseline + adversarial refusal evals (`evals/evals.json`).
+- **Verification Checks:**
+  - Line budgets: each of the 5 reference Markdown files `<= 250` lines, with explicit `## Contents` TOC whenever `> 150` lines.
+  - `evals/evals.json` matches `skill-creator` schema (`skill_name == "reverse-learn"`, unique int `id`, `prompt`, `expected_output`, `files`, `expectations`), covering `standard`, `cram`, resume/cross-repo transfer, and `>= 2` adversarial/refusal prompts (passive wiki + fake authorship script; direct parent-repo edit + external URL scan per `ai-and-agents.md` §5).
+  - Dry-run `package_skill.py` confirms valid `.skill` archive excluding `evals/`.
+- **Steps:**
+  - [ ] Author the 3 bridges, `pillars-security-cs-pivots.md`, `canonical-registry.md`, and `evals/evals.json`.
+  - [ ] Verify line budgets, TOCs (`> 150` lines), zero guessed deep URLs, valid `evals.json`, and `package_skill.py` dry run into `.tmp/dist`.
+  - [ ] Run fresh read-only adversarial review; fix findings.
+  - [ ] Flush `task_plan.md` (`[x]`), `progress.md`, and named-file commit.
+
+### Slice 3.8 — Canonical Quality Gate (`tools/check.py`)
+- **Files (`2` code + `1` SOP):** `architecture/tooling-and-ci.md` (new SOP), `tools/check.py` (new), `tests/test_check_tool.py` (new).
+- **Seam Contract:** *Consumes* all 18 `skills/reverse-learn/` files (Slices `3.1`–`3.7`), `.agents/skills/skill-creator/scripts/quick_validate.py`, and `tests/test_*.py`; *Produces* `python tools/check.py [--fast] [--lint-only]` returning JSON envelope + exit `0` / `1` (`ERR_CHECK_FAILED`), activating `.agents/hooks.json` `typecheck-at-stop` automatically.
+- **TDD Test Cases (Isolated Temp Fixtures + Real Skill Package, Literal Expectations):**
+  1. Real `skills/reverse-learn/` passes `--lint-only` (`exit 0`, `ok: true`, all 18 files accounted for).
+  2. `REQ-07`: fixture `SKILL.md` with `<` or `>` in `description`, `description > 1024` chars, `SKILL.md > 100` lines, or UTF-8 BOM fails (`exit 1`, `ERR_CHECK_FAILED`).
+  3. Budget & TOC checks: fixture phase `> 140` lines, bridge `> 150` lines without TOC, bridge `> 250` lines, missing required Section 1.1 file, broken relative Markdown link, or invalid `evals/evals.json` fails (`exit 1`).
+  4. `compileall` syntax error fixture fails (`exit 1`); `quick_validate.py` invoked with `PYTHONUTF8=1` passes on Windows and POSIX.
+  5. Full `python tools/check.py` and `python tools/check.py --fast` run cleanly end-to-end (`exit 0`).
+- **Steps:**
+  - [ ] Write `architecture/tooling-and-ci.md` SOP (checks `(1)`–`(5)`, `--fast` vs `--lint-only`, `install.py` contract).
+  - [ ] Write failing `tests/test_check_tool.py` and verify RED.
+  - [ ] Implement `tools/check.py`; verify `python tools/check.py` and `python tools/check.py --fast` GREEN.
+  - [ ] Run Guard-the-Bar + fresh read-only adversarial review; fix findings.
+  - [ ] Flush `task_plan.md` (`[x]`), `progress.md`, named-file commit, and **STOP at Slice-Batch Checkpoint 4** (Slices `3.7`–`3.8`).
+
+### Slice 3.9 — Cross-Host Installer (`tools/install.py`) *(One-Way Door: Blind Review Pass Required)*
+- **Files (`2` code + `1` SOP):** `architecture/tooling-and-ci.md` (update), `tools/install.py` (new), `tests/test_install_tool.py` (new).
+- **Seam Contract:** *Consumes* `skills/reverse-learn/` package & `tools/check.py` frontmatter rules; *Produces* `python tools/install.py [--target antigravity|claude|all] [--mode link|copy] [--dest-root <custom_dir>] [--uninstall] [--verify]` emitting standard JSON envelope + exit `0`/`2`/`3`.
+- **TDD Test Cases (Isolated Temp `--dest-root` Only — Never Mutates Real `~/.gemini` or `~/.claude`, Literal Expectations):**
+  1. `--mode link --dest-root <tmp> --verify`: creates NTFS directory junction (`mklink /J`) / symlink, confirms `SKILL.md` resolves and installed `scripts/rl_tool.py --help` exits `0`; `--uninstall` removes link while leaving source `skills/reverse-learn/SKILL.md` intact.
+  2. `--mode copy --dest-root <tmp> --verify`: copies skill excluding `evals/` and `__pycache__/`, verifies `rl_tool.py --help` exits `0`; `--uninstall` deletes only installed copy leaving source intact.
+  3. Idempotent reinstall over an existing link/copy succeeds (`exit 0`).
+  4. Safety guard: `--uninstall` refuses (`exit 2`, `ERR_UNSAFE_PATH`) if target path is a regular directory lacking `SKILL.md` (preventing accidental deletion of unrelated user directories); invalid `--target`/`--mode` exits `2` (`ERR_INVALID_ARGS`).
+  5. Packaging integration check: `PYTHONPATH=.agents/skills/skill-creator python -m scripts.package_skill skills/reverse-learn .tmp/dist` produces `.tmp/dist/reverse-learn.skill` containing `SKILL.md`, `scripts/rl_tool.py`, `references/`, `templates/` and excluding `evals/`.
+- **Steps:**
+  - [ ] Update `architecture/tooling-and-ci.md` with installer junction/symlink/copy and uninstall safety rules.
+  - [ ] Write failing `tests/test_install_tool.py` and verify RED.
+  - [ ] Implement `tools/install.py`; verify canonical `python tools/check.py` GREEN + `.skill` packaging clean.
+  - [ ] Run Guard-the-Bar + fresh read-only adversarial review **+ blind pass**; fix findings.
+  - [ ] Flush `task_plan.md` (`[x]`), `progress.md`, and named-file commit.
+
+---
+
+### 3.10 Pre-Checkpoint Convergence Audit (Append-Only — Before Phase 3 Checkpoint)
+- [ ] Run read-only **Convergence Audit** (`references/spec-and-convergence.md`, Section 5) comparing live codebase (`skills/`, `tools/`, `tests/`, `architecture/`) against `AGENTS.md`, `findings.md`, `architecture/schemas.md`, `architecture/decisions.md`, and `task_plan.md` (`missing` / `partial` / `contradicts` / `unrequested`).
+- [ ] Park any out-of-scope enhancements or low-severity future debt in `findings.md` (`## Backlog (Future Cycles)`).
+- [ ] If gaps exist, append `### Phase 3 Convergence Slices` to `task_plan.md`, complete via Vertical Slice Workflow, and run targeted convergence re-check.
+- [ ] Once `Converged`, log checked counts in `progress.md`, update `AGENTS.md`, and **STOP at Phase 3 Checkpoint** awaiting explicit user sign-off before reading Phase 4 skills.
 
 ## Phase 4: Polish (Macro Placeholder — Expand After Phase 3)
 - [ ] Audit pedagogy clarity, token/line budgets, prompt-trigger evaluation queries (`evals/evals.json`), error message actionability, and cross-platform Windows/POSIX path formatting across all Markdown references and CLI outputs.
