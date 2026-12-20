@@ -548,3 +548,44 @@
   - **`Local Checks`: `PASS`** (Windows host, `Python 3.14.2`, CI steps mirrored locally).
   - **`Target Acceptance`: `NOT PERFORMED`** (live GitHub Actions `ubuntu-latest` + `windows-latest` run deferred until Ask-First Step `5.4a`).
 - **Status:** Slice 5.1 Complete — Ready for Slice 5.2 (Production Readiness Gate 2 Verification).
+
+---
+
+## Cycle 1 — Phase 5, Slice 5.2: Production Readiness Gate (Gate 2) Verification (2026-12-21)
+- **Canonical Quality Gate & Guard-the-Bar (`Local Checks`):**
+  - `python tools/check.py` (full, uncontended) → `FULL_CHECK_RC=0 ELAPSED=16.07s` (`ok: true`, `quick_validate: "passed"`, `files_checked: 18`, `eval_count: 6`, `links_checked: 76`, `compileall: ["skills", "tools", "tests"]`, `modules_run: 9` incl. uncontended 5,000-file `<= 5.0 s` latency check).
+  - `python tools/check.py --fast` → `FAST_CHECK_RC=0 ELAPSED=15.44s` (`ok: true`, `modules_run: 9`, `44.56s` headroom under `.agents/hooks.json`'s `60s` cap).
+  - `python -m compileall -q skills/ tools/ tests/` → `COMPILEALL_RC=0`; `unittest` discovery = `48` test cases (`48/48` green in full mode).
+  - Guard-the-Bar scan across `12` Python files (`skills/`, `tools/`, `tests/`): `0` suppressions (`# type: ignore`, `# noqa`, `pragma: no cover`), `0` `TODO`/`FIXME`/`XXX`/`HACK`, `1` intentional `skipIf(RL_FAST_CHECK=="1")` on the 5,000-file benchmark (runs in full mode), `0` swallowed business-logic exceptions (the 9 runtime/tool `except ...: pass` blocks were inspected line-by-line and confirmed to be best-effort stdio `reconfigure` or `finally`/rollback cleanup). `.agents/hooks.json` intact (`config-protection` + `typecheck-at-stop`, both `enabled: true`).
+- **Secret, Git-History & Supply-Chain Integrity Audit:**
+  - `gitleaks 8.30.1` (`gitleaks git --verbose --redact` over `19` commits / `1.23 MB` & `gitleaks dir --verbose --redact` over `1.83 MB`): `0` real secrets; all `5` hits are verified synthetic test fixtures inside `tests/` (`test_rl_state.py:233`, `test_rl_state_mastery.py:195`, `test_rl_verify_cite.py:294` + `.pyc`, `test_rl_recon.py:789`).
+  - `.env` & ignore hygiene: `0` `.env*` files (other than `.env.example`) in working tree or git history; `.gitignore` excludes `.env`, `.env.*` (`!.env.example`), `.tmp/`, `.reverse-learn/`; `.env.example` contains comments only.
+  - Workstation-local path scan: `0` real local paths in `HEAD` (only generic scrub prose in `task_plan.md:260`). *Pre-publish note for Step `5.4a`:* historical commits `7e10596` and `ee11e2b` contained workstation paths prior to the Slice `4.4` scrub commit (`b690922`); preserved transparently without history rewriting unless user opts to squash before a public push.
+  - Supply-chain & stdlib integrity: `0` third-party PyPI imports across all `12` Python files (`sys.stdlib_module_names` + `try/except`-guarded `tomllib`); `skills-lock.json` pinned to `anthropics/skills@skill-creator` commit `c82f95bc9d46711013adb11f692bcd915f559ce0`; `.agents/mcp_config.json` keyless remote `context7` only; `.github/workflows/ci.yml` `2/2` actions pinned by 40-char SHA (`0` `@v*`/`@main`/`@latest`).
+- **Action-Boundary Security & AI Guardrails (`T-01..T-07`, `references/ai-and-agents.md`):**
+  - `0` `shell=True` or `os.system` calls across `rl_tool.py`, `tools/check.py`, `tools/install.py`; all `5/5` `subprocess.run` sites enforce `shell=False` and explicit `timeout`.
+  - Verified live `rl_tool.py` constants (`MAX_WALK_FILES=10000`, `MAX_LOC_FILE_BYTES=1048576`, `MAX_RECON_BYTES=24576`, `MAX_SUBPROCESS_BYTES=65536`, `DEFAULT_GIT_TIMEOUT=15`, `WINDOWS_RESERVED_RE`, `6` `_SECRET_PATTERNS`).
+  - `skills/reverse-learn/evals/evals.json`: `6/6` evals (`4` baseline + `2` adversarial/refusal) + Phase 4 `20/20` blind trigger accuracy.
+- **Live End-to-End Negative-Path Observability Proofs (Standalone OS Subprocesses in `.tmp/gate2-smoke/`, Zero Mocks, Zero Tracebacks):**
+  1. `rl_tool.py verify-cite` traversal (`../../.ssh/id_rsa:L1`) → `rc=1`, `ERR_BROKEN_CITATIONS`, `reason: "PATH_OUTSIDE_REPO"`, actionable remediation.
+  2. `rl_tool.py sandbox create` on unborn-`HEAD` repo → `rc=3`, `ERR_UNBORN_HEAD`, `zero_mutations: true`; `sandbox reset` on spoofed `.reverse-learn/sandbox/.git/` directory → `rc=3`, `ERR_SANDBOX_INVALID`, `parent_unchanged: true` (dirty `main.py` & `git status --porcelain` preserved).
+  3. `rl_tool.py state show` on corrupt `state.json` containing sentinel secret → `rc=2`, `ERR_CORRUPT_STATE`, `secret_leaked: false`, non-destructive recovery guidance.
+  4. `tools/install.py --uninstall` on unrelated directory lacking `SKILL.md` → `rc=2`, `ERR_UNSAFE_PATH`, `foreign_intact: true`.
+- **Release Packaging & Installer Smoke Test (`Steps → Explicit Success Criteria → Cleanup`):**
+  - `PYTHONPATH=.agents/skills/skill-creator PYTHONUTF8=1 python -m scripts.package_skill skills/reverse-learn .tmp/dist` → `package_rc=0`, `zip_entry_count=17`, `zip_has_evals=false`, `zip_has_pycache=false`; unzipped `scripts/rl_tool.py --help` → `rc=0`.
+  - `tools/install.py --mode link --dest-root .tmp/gate2-install --verify` → `--uninstall` (`rc=0` both, `link_type: "symlink"`, `verified: true`); `--mode copy --dest-root .tmp/gate2-install --verify` → `--uninstall` (`rc=0` both, `evals/` excluded, `verified: true`); `source_skill_intact: true`.
+  - Cleanup verified: `.tmp/gate2-smoke/`, `.tmp/gate2-install/`, and `.tmp/dist/` removed (`remaining_tmp: []`).
+- **Right-Sized `Deferred` / `N/A` Gate 2 Audit Matrix (Mapped to `findings.md` §3.3):**
+  | Gate 2 Category | Status | Rationale (`findings.md` §3.3) | Revisit Trigger |
+  |---|---|---|---|
+  | Multi-tenant Auth/OAuth & DB RLS + field projection | `N/A (Lite)` | Layers 3/4 Lite: single-user local JSON (`0o600`/`0o700`), zero network sessions or multi-tenant DB. | Cloud sync or shared team/cohort leaderboard added. |
+  | Server pricing/entitlements, webhooks, HTTP headers (`HSTS`/CSP/CORS) | `N/A (Headless)` | Layers 1/2/8 Headless CLI: zero HTTP server, web UI, billing, or webhook listeners. | Exposing any local HTTP daemon, web UI, or hosted API. |
+  | HTTP Rate Limiting | `N/A (Deferred)` | Layer 9 Deferred: replaced by local caps (`10,000` files, `24 KB` recon, `15 s` git timeout, `64 KB` stdout). | Exposing any public/local HTTP API endpoint. |
+  | Preview/branch crons & outbound messaging | `N/A (None)` | Zero scheduled crons, email/SMS, or external outbound network mutations. | Adding hosted scheduled scans or user notifications. |
+  | Expand-and-Contract DB migrations & DB backups | `N/A (Lite)` | Layer 3 Lite: additive `schema_version: 1` atomic local JSON files. | Adopting SQLite/Postgres or breaking `schema_version: 2`. |
+  | HTTP `/healthz/*` probes, CDN caching & autoscaling | `N/A (Deferred)` | Layers 10/11 Deferred: single-process local CLI with on-disk `recon.json`/`state.json`. | Multi-user hosted service architecture adopted. |
+  | Cloud billing caps, quota overage & commercial-use ToS | `N/A (Deferred)` | Layer 6 Deferred: local workstation CPU/disk (`$0` cloud spend). | Hosted cloud eval/scan compute provisioned. |
+- **Verification Split:**
+  - **`Local Checks`: `PASS`** (Windows host, `Python 3.14.2`, `Git 2.52.0.windows.1`, `gitleaks 8.30.1`, full/fast canonical checks, 5 standalone negative-path proofs, `.skill` zip & link/copy installer rollback smoke tests).
+  - **`Target Acceptance`: `NOT PERFORMED`** (live GitHub Actions `ubuntu-latest` + `windows-latest` CI, global skill installation, and **Co-Pilot Live Verification** on a real portfolio repo pending Steps `5.4`–`5.5`).
+- **Status:** Slice 5.2 Complete — Ready for Slice 5.3 (Final Pre-Gate 2 Adversarial & Blind Code Review).

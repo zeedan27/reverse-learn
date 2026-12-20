@@ -285,7 +285,7 @@
       5. Run `python tools/install.py --mode copy --dest-root .tmp/ci-install --verify` followed by `--uninstall` on both OSes.
   - Stage named files (`architecture/tooling-and-ci.md`, `.github/workflows/ci.yml`) and commit cleanly before running Gate 2.
 
-- [ ] **5.2 Production Readiness Gate (Gate 2) — Security, Supply Chain, Negative-Path Proof & Local Packaging:**
+- [x] **5.2 Production Readiness Gate (Gate 2) — Security, Supply Chain, Negative-Path Proof & Local Packaging:**
   - **Canonical Quality Gate & Guard-the-Bar:** Run fresh uncontended `python tools/check.py` (full), `python tools/check.py --fast`, and `python -m compileall -q skills/ tools/ tests/`; verify `48/48` tests green, zero `.skip`/suppressions/TODOs, and intact `.agents/hooks.json`.
   - **Secret & Full Git-History Scan:** Run `gitleaks` (if installed) or a deterministic Python scan across the working tree **and full `git log -p --all` history** for secrets, private keys, tokens, `.env` files, and leaked workstation-local paths; verify `.gitignore` excludes `.env*` (except `.env.example`), `.tmp/`, and `.reverse-learn/`, and confirm `.env.example` contains variable comments/names only.
   - **Dependency & Supply-Chain Integrity Audit:** Verify `0` third-party PyPI runtime imports in `skills/reverse-learn/scripts/rl_tool.py`, `tools/check.py`, and `tools/install.py`; verify `skills-lock.json` pinned commit (`c82f95bc9d46711013adb11f692bcd915f559ce0`), `.agents/mcp_config.json` keyless posture, and `.github/workflows/ci.yml` 40-char SHA pinning (zero `@v*`/`@main`/`@latest`).
