@@ -87,9 +87,9 @@
    - `python rl_tool.py recon --repo <path>`
    - Writes `<repo>/.reverse-learn/recon.json` (`<= 24,576` bytes), ensures `.reverse-learn/` in `<repo>/.git/info/exclude` (when `.git/` exists), and returns compact digest in `data`.
 2. **`verify-cite`**
-   - `python rl_tool.py verify-cite --repo <path> --target <file_or_dir> [--require-citations]`
+   - `python rl_tool.py verify-cite --repo <path> --target <file_or_dir> [--require-citations] [--check-tags]`
    - Scans `<target>` (single `.md`/`.json` file or directory of `.md`/`.json` files inside `<repo>`) for source citations.
-   - Returns `exit 0` with `data.checked_count` and `data.files_scanned` if every citation passes path-containment, existence, and `1 <= start <= end <= line_count` checks (and `checked_count >= 1` when `--require-citations` is passed). Returns `exit 1` (`ERR_BROKEN_CITATIONS`) listing every offending `artifact`, `artifact_line`, `raw_citation`, and `reason`.
+   - Invalid/hostile `--target` (outside `--repo`, traversal, symlink/junction escape, Windows reserved basename/ADS, UNC path, missing target, unsupported single-file extension) exits `2` (`ERR_PATH_OUTSIDE_REPO`, `ERR_UNSAFE_PATH`, or `ERR_INVALID_ARGS`). Offending citations inside a valid `--target` exit `1` (`ERR_BROKEN_CITATIONS`) with `details.broken[]` entries containing `artifact`, `artifact_line`, `raw_citation`, `reason` (`PATH_OUTSIDE_REPO`, `UNSAFE_PATH`, `FILE_NOT_FOUND`, `LINE_OUT_OF_RANGE`, `INVALID_LINE_RANGE`, `MISSING_EVIDENCE_TAG`, `NO_CITATIONS_FOUND`), and `detail`. Optional `--check-tags` enforces `[V]`, `[C]`, or `[I]` presence on cited lines/blocks in Markdown artifacts (structured `.json` citation arrays are exempt per Section 3.5). Returns `exit 0` with `data.checked_count` and `data.files_scanned` if every citation passes path-containment, existence, and `1 <= start <= end <= line_count` checks (and `checked_count >= 1` when `--require-citations` is passed).
 3. **`sandbox`**
    - `python rl_tool.py sandbox create --repo <path> [--lab-id <slug>] [--copy-env]`
    - `python rl_tool.py sandbox status --repo <path>`
@@ -99,7 +99,7 @@
 4. **`state`**
    - `python rl_tool.py state init --repo <path> [--mode standard|cram] [--deadline YYYY-MM-DD] [--home-dir <path>] [--overwrite]`
    - `python rl_tool.py state show --repo <path> [--home-dir <path>]`
-   - `python rl_tool.py state update --repo <path> [--phase <0..6>] [--active-module <id>] [--mode standard|cram] [--deadline YYYY-MM-DD] [--readiness <0.0..1.0>] [--demo-runnable true|false] [--run-cmd <str>] [--unlock-module <id>] [--complete-module <id:score>]`
+   - `python rl_tool.py state update --repo <path> [--home-dir <path>] [--phase <0..6>] [--active-module <id>] [--mode standard|cram] [--deadline YYYY-MM-DD] [--readiness <0.0..1.0>] [--demo-runnable true|false] [--run-cmd <str>] [--add-golden-path <slug>] [--register-module <id:tier:title>] [--unlock-module <id>] [--complete-module <id:score>]`
    - `python rl_tool.py state mastery --repo <path> --concept <domain.slug> --level <0..3> [--miss <note>] [--home-dir <path>]`
 
 ### 2.5 Operational Tools (`tools/install.py` & `tools/check.py`)

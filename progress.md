@@ -135,3 +135,28 @@
   - Regex 64 KB linear-time probe: `pat[0..5]` `0.0001s`–`0.0094s` (`0.021s` total).
 - **Schema Sync Pending Before Slice 3.2:** `architecture/schemas.md` intentionally left untouched in Slice 3.1; awaiting user sign-off on `[AUDIT-D01]` (`verify-cite --check-tags`) and `[AUDIT-D02]` (`state update` flags).
 - **Commit:** `feat(cli): add rl_tool core infrastructure and deterministic recon engine` (this commit).
+
+---
+
+## Cycle 1 — Phase 3, Slice 3.2: Deterministic Citation Verifier (`rl_tool.py verify-cite`) (2026-12-20)
+- **Pre-Slice Schema Sync (User Approved):**
+  - Synced `[AUDIT-D01]` (`verify-cite --check-tags` + disambiguated exit `1`/`2` contract; fixed `LINE_OUT_OF_RANGE` spelling) and `[AUDIT-D02]` (`state update` flags `--home-dir`, `--add-golden-path`, `--register-module`) into `architecture/schemas.md`.
+- **Artifacts Created/Updated:**
+  - `architecture/cli-engine.md` (UNC guard note + Section 5 `verify-cite` SOP; header updated to `Slices 3.3–3.4`).
+  - `skills/reverse-learn/scripts/rl_tool.py` (`resolve_safe_path` UNC & `RuntimeError` hardening + `verify-cite` subcommand, Python `>= 3.10` stdlib only).
+  - `tests/test_rl_verify_cite.py` (`7` test methods covering valid citations, dir scan, `--require-citations`, `--check-tags` scoping, hostile citations/targets, pure read-only guarantee, and Round 1–3 regressions).
+  - `task_plan.md`, `progress.md`, `AGENTS.md`.
+- **TDD Cycle:**
+  - RED verified: `5` initial test methods (`11` failures incl. subTests) failed with expected `invalid choice: 'verify-cite'`.
+  - GREEN verified: initial suite `19/19` passed (`21.832s`).
+- **Adversarial & Blind Review (3 Rounds, All Findings Closed):**
+  - **Round 1** (fresh `Contract Adversarial Reviewer` + `Blind Code Reviewer`): fixed CommonMark fence rules (inline triple-backticks, 4-space indents), `>4,300`-digit `ValueError` + `re.ASCII`, parenthesized Next.js route paths & `<...>` destinations, inline code-span/double-backtick/escape masking, duplicate/wrong-typed JSON citations, `?query`/`#fragment` rejection in `file://` URIs, consistent streaming `\r\n`/`\n`/`\r` line counter & `_split_lines_strict`, heading/list-continuation/backticked-tag scoping, removed dead `_check_broken_symlink_escape`, caught `(OSError, RuntimeError)`, raised `ERR_IO_FAILED` on unreadable subdirectories.
+  - **Round 2** (`Round 2 Interdiff Reviewer`): replaced recursive JSON walker with iterative explicit-stack walker, converted `_scan_inline_code_spans` to O(n) length-grouped run index, fixed `<[^<>\r\n]+>` backtracking & hoisted link title, rejected empty trailing `?`/`#` on `file://` URIs, ignored escaped `\[C]` tags, caught `(OSError, RuntimeError)` on remaining `.resolve()` calls, and added a blank line in the `r2.md` test fixture to isolate the escaped-tag paragraph.
+  - **Round 3** (`Round 3 Interdiff Reviewer`, final check under 3-round cap): confirmed Fixes 2, 3, 4, 5, 6, and 8 had `0` surviving findings; applied remaining 5 surgical fixes (`RecursionError` handling on `json.loads` and `raw_decode`, object-key decode error wrapping, empty direct-call rejection, and `repr(val)` 256-char + `"..."` truncation test assertion).
+- **Fresh Verification Evidence:**
+  - `python -m unittest discover -s tests -p "test_*.py" -v` → `Ran 21 tests in 24.594s` — `OK` (`exit 0`, includes 5,000-file `<= 5.0s` latency check).
+  - `RL_FAST_CHECK=1 python -m unittest discover -s tests -p "test_*.py" -v` → `Ran 21 tests in 20.619s` — `OK (skipped=1)` (`exit 0`).
+  - `python -m compileall -q skills/ tests/` → `exit 0`.
+  - `python skills/reverse-learn/scripts/rl_tool.py verify-cite --help` → `exit 0`.
+- **Status:** Slice 3.2 Complete — **STOPPED at Slice-Batch Checkpoint 1 (Slices 3.1–3.2)** awaiting approval to start Slice 3.3.
+- **Commit:** `feat(cli): add deterministic verify-cite verifier and sync audit schema flags` (this commit).

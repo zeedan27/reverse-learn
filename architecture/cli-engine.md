@@ -1,6 +1,6 @@
 # CLI Engine SOP (`skills/reverse-learn/scripts/rl_tool.py`)
 
-> **Status:** Active (Cycle 1 — Phase 3, Slice 3.1). Extended in place by Slices `3.2`–`3.4`.
+> **Status:** Active (Cycle 1 — Phase 3, Slice 3.2). Extended in place by Slices `3.3`–`3.4`.
 > **Contract Authority:** [schemas.md](./schemas.md) owns all JSON shapes, exit codes, error codes, and behavioral invariants.
 
 ## 1. Runtime Seam & Compatibility
@@ -36,7 +36,7 @@ Files matching this denylist are recorded by relative POSIX path in `secret_file
 Rejects unsafe paths with `ERR_UNSAFE_PATH` or `ERR_PATH_OUTSIDE_REPO` (`exit 2`):
 1. Empty/whitespace string or embedded `\x00` NUL byte → `ERR_UNSAFE_PATH`.
 2. Backslashes normalized to `/` for segment inspection (while preserving Windows drive detection).
-3. Absolute path (leading `/`, `\\`, or Windows drive root like `C:/`): rejected unless `allow_absolute_inside_repo=True` (and `..` segments are still rejected *before* resolution). Windows drive-relative paths (`C:rel`) are always rejected with `ERR_UNSAFE_PATH`.
+3. Absolute path (leading `/`, `\\`, or Windows drive root like `C:/`): rejected unless `allow_absolute_inside_repo=True` (and `..` segments are still rejected *before* resolution). UNC paths (`//...` / `\\...`) are rejected immediately with `ERR_PATH_OUTSIDE_REPO` before calling `.resolve()` to avoid Windows SMB network probes. Windows drive-relative paths (`C:rel`) are always rejected with `ERR_UNSAFE_PATH`.
 4. Relative segment checks on every path component (both **before** and **after** `.resolve()`):
    - `..` traversal segment → `ERR_PATH_OUTSIDE_REPO`
    - `:` character (NTFS alternate data streams or embedded drive specifier) → `ERR_UNSAFE_PATH`
@@ -125,3 +125,61 @@ Best-effort defense-in-depth scrubbing applied to subprocess outputs, error mess
 
 ### 4.6 Stdout Digest
 Returns `{"ok": true, "command": "recon", "data": {...}}` containing `recon_path`, `repo_name`, `is_git_repo`, `git_exclude_configured`, `truncated`, `bytes_written`, `files_scanned`, `total_loc`, and `secret_files_count` (never raw secret names or file contents).
+
+## 5. `verify-cite` Subcommand (`rl_tool.py verify-cite`)
+
+### 5.1 Signature & Pure Read-Only Guarantee
+- `python rl_tool.py verify-cite --repo <path> --target <file_or_dir> [--require-citations] [--check-tags]`
+- Strictly read-only: creates or modifies zero files or directories inside `<repo>`.
+
+### 5.2 `--repo` & `--target` Preconditions
+- `--repo`: empty/whitespace → `ERR_INVALID_ARGS` (`exit 2`); missing or non-directory → `ERR_REPO_NOT_FOUND` (`exit 3`).
+- `--target`: empty/whitespace → `ERR_INVALID_ARGS` (`exit 2`).
+- Validated via `resolve_safe_path(repo_root, raw_target, allow_absolute_inside_repo=True)`:
+  - Traversal, escape, or UNC path → `ERR_PATH_OUTSIDE_REPO` (`exit 2`).
+  - NUL byte, Windows reserved basename, ADS colon, trailing dot/space, or drive-relative path → `ERR_UNSAFE_PATH` (`exit 2`).
+  - Secret file matching `is_secret_filename` → `ERR_UNSAFE_PATH` (`exit 2`).
+  - Symlink/NTFS junction targeting outside `--repo` or broken reparse point → `ERR_PATH_OUTSIDE_REPO` / `ERR_UNSAFE_PATH` (`exit 2`).
+  - Missing target → `ERR_INVALID_ARGS` (`exit 2`).
+  - Single file whose extension is not `.md` or `.json` → `ERR_INVALID_ARGS` (`exit 2`).
+
+### 5.3 Directory Walk Rules
+- Deterministic sorted relative POSIX order over `.md` and `.json` files (case-insensitive extension).
+- Skips symlinks and Windows NTFS junctions/reparse points (`_is_reparse_or_symlink`).
+- Skips secret files matching `is_secret_filename` without opening.
+- Skips `SKIP_DIRS - {".reverse-learn"}` so `.reverse-learn/` artifacts are scanned normally while vendor/build dirs are skipped.
+- Skips `<repo_root>/.reverse-learn/sandbox` unless `--target` is explicitly inside that sandbox directory.
+- Unreadable subdirectories (`PermissionError` / `OSError` during `os.scandir`) raise `ERR_IO_FAILED` (`exit 3`) rather than silently omitting artifacts.
+
+### 5.4 Extraction Rules
+- **Artifact Cap:** `MAX_CITE_ARTIFACT_BYTES = 4,194,304` (`4 MB`). Oversized `.md`/`.json` artifacts raise `ERR_INVALID_ARGS` (`exit 2`).
+- **Line Splitting:** Artifacts are split strictly on `\r\n`, `\n`, or `\r` (never `str.splitlines()`), keeping line numbers immune to form-feed/Unicode line separators.
+- **Markdown (`.md`):**
+  - Line-by-line scan skipping CommonMark fenced code blocks (`0..3` leading spaces, ```` ``` ```` or `~~~`, `>= 3` chars; backtick fence info strings must not contain `` ` ``).
+  - Parses inline code spans by exact matching backtick-run length (respecting `\` escapes outside code spans); extracts single-backtick spans matching `^(.*):L([0-9]+)(?:-L([0-9]+))?$` (ASCII digits only).
+  - Masks all inline code spans before scanning non-image, non-escaped Markdown links `[label](target)` (supporting `<...>` destinations, balanced single-level parentheses such as Next.js `(auth)` route groups, and optional titles). Ignores `http://` and `https://` links; matches `#L([0-9]+)(?:-L([0-9]+))?$` (ASCII digits only).
+  - Decodes `file://` URIs via `urllib.parse.urlparse` + `unquote`, allowing only empty or `localhost` netloc (rejecting remote hosts/UNC/`..`), rejecting non-empty `?query` or `#fragment`, normalizing `/C:/...` → `C:/...`, and rejecting embedded `\x00`.
+- **JSON (`.json`):**
+  - Parses strictly as UTF-8 RFC 8259 JSON rejecting duplicate keys (`object_pairs_hook` → `ERR_CORRUPT_STATE`, `exit 2`).
+  - Treats every `"citations"` field as a mandatory list of citation strings and every `"citation"` field as a mandatory citation string; wrong-typed fields or non-string list entries fail loudly with `INVALID_LINE_RANGE`.
+  - Scans other string values through Markdown extraction (skipping fenced blocks inside multi-line strings) so incidental ISO timestamps never false-trigger.
+  - Resolves accurate 1-based `artifact_line` from a `JSONDecoder.raw_decode` value-span index (handling `ensure_ascii=True`, `\/` escapes, dict-key collisions, and duplicate values on the same line).
+
+### 5.5 Per-Citation Validation Order & Error Taxonomy
+1. **Path containment & secret guard:**
+   - `file://` URI uses `allow_absolute_inside_repo=True`; all other citations use `allow_absolute_inside_repo=False`.
+   - `RLToolError` from `resolve_safe_path` maps `ERR_PATH_OUTSIDE_REPO` → `PATH_OUTSIDE_REPO` and `ERR_UNSAFE_PATH` → `UNSAFE_PATH`.
+   - Check `is_secret_filename` on raw/relative path **before** any file open → `UNSAFE_PATH`.
+2. **Line range sanity:** digit runs exceeding `18` digits, `start < 1`, or `end < start` → `INVALID_LINE_RANGE`.
+3. **Existence & regular file:** missing target or directory (not file) → `FILE_NOT_FOUND`.
+4. **Line bounds:** cached streaming newline count (`\r\n`, `\n`, `\r` consistently across all file sizes); `end > line_count` → `LINE_OUT_OF_RANGE`.
+5. **Evidence tags (`--check-tags`, `.md` only):** masks inline code spans, then checks `\[(?:V|C|I)\](?!\()` on the cited line or its enclosing block:
+   - Table row (starts with `|`) or heading line: that line only.
+   - List item (or indented continuation of a list item): parent list item line + contiguous indented continuation lines only (never sibling list items).
+   - Paragraph: contiguous non-blank lines stopping at blank lines, headings, fences, table rows, and list items.
+   - Missing tag → `MISSING_EVIDENCE_TAG`. Structured `.json` `"citations"` arrays are exempt per [schemas.md](./schemas.md) §3.5.
+6. **`--require-citations`:** if `checked_count == 0` across all scanned files, appends a violation with `reason: "NO_CITATIONS_FOUND"`.
+
+### 5.6 Stdout Envelopes
+- **Success (`exit 0`):** `{"ok": true, "command": "verify-cite", "data": {"target": "<rel>", "files_scanned": <int>, "checked_count": <int>, "broken_count": 0, "require_citations": <bool>, "check_tags": <bool>}}`
+- **Failure (`exit 1`):** `{"ok": false, "command": "verify-cite", "error": {"code": "ERR_BROKEN_CITATIONS", "message": "...", "details": {"target": "<rel>", "files_scanned": <int>, "checked_count": <int>, "broken_count": <int>, "broken": [{"artifact": "<rel>", "artifact_line": <int>, "raw_citation": "<str>", "reason": "<REASON>", "detail": "<str>"}]}}}`

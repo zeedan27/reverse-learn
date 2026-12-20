@@ -21,6 +21,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, NoReturn
+from urllib.parse import unquote, urlparse
 
 try:  # Python 3.11+
     import tomllib as _tomllib
@@ -32,6 +33,7 @@ MAX_WALK_FILES = 10_000
 MAX_LOC_FILE_BYTES = 1_048_576  # 1 MB
 BINARY_SNIFF_BYTES = 4_096
 MAX_RECON_BYTES = 24_576  # 24 KB
+MAX_CITE_ARTIFACT_BYTES = 4 * 1024 * 1024  # 4 MB
 MAX_SUBPROCESS_BYTES = 65_536  # 64 KB
 DEFAULT_GIT_TIMEOUT = 15
 MAX_GIT_LOG_COMMITS = 200
@@ -387,6 +389,13 @@ def resolve_safe_path(
         raise RLToolError("ERR_UNSAFE_PATH", "NUL byte rejected in path.", exit_code=2)
 
     normalized = raw_path.replace("\\", "/")
+    # Reject UNC paths immediately before calling .resolve() to avoid Windows SMB probes.
+    if normalized.startswith("//"):
+        raise RLToolError(
+            "ERR_PATH_OUTSIDE_REPO",
+            f"UNC path rejected: {raw_path!r}",
+            exit_code=2,
+        )
     has_drive = bool(WINDOWS_DRIVE_RE.match(normalized))
     if has_drive and (len(normalized) < 3 or normalized[2] != "/"):
         raise RLToolError(
@@ -394,11 +403,11 @@ def resolve_safe_path(
             f"Windows drive-relative path rejected: {raw_path!r}",
             exit_code=2,
         )
-    is_abs = normalized.startswith("/") or normalized.startswith("//") or has_drive
+    is_abs = normalized.startswith("/") or has_drive
 
     try:
         resolved_root = repo_root.resolve()
-    except OSError as exc:
+    except (OSError, RuntimeError) as exc:
         raise RLToolError("ERR_REPO_NOT_FOUND", f"Invalid repository root: {exc}", exit_code=3) from exc
 
     if is_abs:
@@ -414,7 +423,7 @@ def resolve_safe_path(
         candidate_input = Path(raw_path)
         try:
             resolved_candidate = candidate_input.resolve()
-        except OSError as exc:
+        except (OSError, RuntimeError) as exc:
             raise RLToolError("ERR_UNSAFE_PATH", f"Cannot resolve path: {exc}", exit_code=2) from exc
         if not resolved_candidate.is_relative_to(resolved_root):
             raise RLToolError(
@@ -430,7 +439,7 @@ def resolve_safe_path(
     candidate_input = resolved_root / normalized
     try:
         resolved_candidate = candidate_input.resolve()
-    except OSError as exc:
+    except (OSError, RuntimeError) as exc:
         raise RLToolError("ERR_UNSAFE_PATH", f"Cannot resolve path: {exc}", exit_code=2) from exc
 
     if not resolved_candidate.is_relative_to(resolved_root):
@@ -1172,7 +1181,10 @@ def run_recon(repo_path: Path | str) -> dict[str, Any]:
             f"Repository directory not found: {repo_p}",
             exit_code=3,
         )
-    repo_root = repo_p.resolve()
+    try:
+        repo_root = repo_p.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise RLToolError("ERR_REPO_NOT_FOUND", f"Invalid repository root: {exc}", exit_code=3) from exc
 
     rl_dir = repo_root / ".reverse-learn"
     if os.path.lexists(rl_dir) and _is_reparse_or_symlink(rl_dir):
@@ -1370,6 +1382,1017 @@ def run_recon(repo_path: Path | str) -> dict[str, Any]:
     }
 
 
+_INLINE_CITE_RE = re.compile(r"^(.*):L([0-9]+)(?:-L([0-9]+))?$", re.ASCII)
+_MD_LINK_RE = re.compile(
+    r"\[(?:[^\[\]\r\n]|\[[^\[\]\r\n]*\])*\]\((<[^<>\r\n]+>|(?:[^()\s\r\n]|\([^()\r\n]*\))+)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\)"
+)
+_MD_FRAG_LINE_RE = re.compile(r"#L([0-9]+)(?:-L([0-9]+))?$", re.ASCII)
+_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_EVIDENCE_TAG_RE = re.compile(r"\[(?:V|C|I)\](?!\()")
+_LIST_ITEM_RE = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+")
+_HEADING_RE = re.compile(r"^ {0,3}#{1,6}\s+")
+_SPLIT_LINES_RE = re.compile(r"\r\n|\n|\r")
+_MAX_LINE_DIGITS = 18
+_CITE_EXTS = frozenset({".md", ".json"})
+_CITE_SKIP_DIRS = SKIP_DIRS - {".reverse-learn"}
+
+
+def _split_lines_strict(text: str) -> list[str]:
+    """Split text strictly on CRLF, LF, or CR (never form-feed or Unicode separators)."""
+    if not text:
+        return []
+    parts = _SPLIT_LINES_RE.split(text)
+    if parts and parts[-1] == "":
+        parts.pop()
+    return parts
+
+
+def _parse_line_number(raw_digits: str) -> int | None:
+    if not raw_digits or len(raw_digits) > _MAX_LINE_DIGITS:
+        return None
+    try:
+        return int(raw_digits)
+    except ValueError:
+        return None
+
+
+def _is_escaped(text: str, index: int) -> bool:
+    """Return True if index is preceded by an odd number of backslashes."""
+    backslashes = 0
+    pos = index - 1
+    while pos >= 0 and text[pos] == "\\":
+        backslashes += 1
+        pos -= 1
+    return (backslashes % 2) == 1
+
+
+def _scan_inline_code_spans(line: str) -> list[tuple[int, int, str, int]]:
+    """Return (start, end, inner_text, fence_len) in O(n) using length-grouped run index."""
+    runs: list[tuple[int, int]] = []
+    by_len: dict[int, list[int]] = {}
+    n = len(line)
+    i = 0
+    while i < n:
+        if line[i] == "`":
+            j = i
+            while j < n and line[j] == "`":
+                j += 1
+            run_len = j - i
+            runs.append((i, run_len))
+            by_len.setdefault(run_len, []).append(len(runs) - 1)
+            i = j
+        else:
+            i += 1
+    if not runs:
+        return []
+
+    spans: list[tuple[int, int, str, int]] = []
+    cursors: dict[int, int] = {length: 0 for length in by_len}
+    pos_idx = 0
+    while pos_idx < len(runs):
+        start, tick_len = runs[pos_idx]
+        if _is_escaped(line, start):
+            pos_idx += 1
+            continue
+        group = by_len[tick_len]
+        cur = cursors[tick_len]
+        while cur < len(group) and group[cur] <= pos_idx:
+            cur += 1
+        cursors[tick_len] = cur
+        if cur < len(group):
+            close_run_idx = group[cur]
+            close_start, _ = runs[close_run_idx]
+            cursors[tick_len] = cur + 1
+            spans.append((start, close_start + tick_len, line[start + tick_len : close_start], tick_len))
+            pos_idx = close_run_idx + 1
+            continue
+        pos_idx += 1
+    return spans
+
+
+def _mask_inline_code_spans(line: str, spans: list[tuple[int, int, str, int]] | None = None) -> str:
+    if "`" not in line:
+        return line
+    if spans is None:
+        spans = _scan_inline_code_spans(line)
+    if not spans:
+        return line
+    chars = list(line)
+    for start, end, _, _ in spans:
+        for idx in range(start, end):
+            chars[idx] = " "
+    return "".join(chars)
+
+
+def _file_uri_to_local_path(uri: str) -> str:
+    """Decode a file:// URI to a local path string, rejecting remote hosts, UNC, query, and extra fragment."""
+    if "?" in uri:
+        raise RLToolError(
+            "ERR_UNSAFE_PATH",
+            f"Query string rejected in file URI citation: {uri!r}",
+            exit_code=2,
+        )
+    if "#" in uri:
+        raise RLToolError(
+            "ERR_UNSAFE_PATH",
+            f"Unexpected fragment rejected in file URI citation: {uri!r}",
+            exit_code=2,
+        )
+    parsed = urlparse(uri)
+    if parsed.scheme.lower() != "file":
+        raise RLToolError("ERR_UNSAFE_PATH", f"Unsupported URI scheme in citation: {uri!r}", exit_code=2)
+    netloc = unquote(parsed.netloc or "")
+    if netloc and netloc.lower() != "localhost":
+        raise RLToolError(
+            "ERR_PATH_OUTSIDE_REPO",
+            f"Remote file URI host rejected: {uri!r}",
+            exit_code=2,
+        )
+    local_path = unquote(parsed.path or "")
+    if "\x00" in local_path:
+        raise RLToolError("ERR_UNSAFE_PATH", "NUL byte rejected in file URI.", exit_code=2)
+    if local_path.startswith("//"):
+        raise RLToolError("ERR_PATH_OUTSIDE_REPO", f"UNC file URI rejected: {uri!r}", exit_code=2)
+    # Normalize file:///C:/... -> C:/... on Windows.
+    if len(local_path) >= 3 and local_path[0] == "/" and local_path[2] == ":" and local_path[1].isalpha():
+        local_path = local_path[1:]
+    if not local_path:
+        raise RLToolError("ERR_UNSAFE_PATH", f"Empty path in file URI: {uri!r}", exit_code=2)
+    return local_path
+
+
+def _strip_link_target(raw_target: str) -> str:
+    text = raw_target.strip()
+    if text.startswith("<"):
+        end_idx = text.find(">")
+        if end_idx != -1:
+            return text[1:end_idx].strip()
+    # Strip optional link title after whitespace.
+    parts = text.split(None, 1)
+    return parts[0] if parts else text
+
+
+def _build_line_range_citation(
+    line_no: int,
+    raw_citation: str,
+    raw_path: str,
+    start_raw: str,
+    end_raw: str | None,
+    *,
+    is_file_uri: bool,
+    check_tag: bool,
+) -> dict[str, Any]:
+    start_line = _parse_line_number(start_raw)
+    end_line = _parse_line_number(end_raw) if end_raw is not None else start_line
+    if start_line is None or end_line is None:
+        return {
+            "artifact_line": line_no,
+            "raw_citation": raw_citation,
+            "raw_path": raw_path,
+            "start_line": 0,
+            "end_line": 0,
+            "is_file_uri": is_file_uri,
+            "parse_error": ("INVALID_LINE_RANGE", f"Line number out of supported bounds in {raw_citation!r}"),
+            "check_tag": check_tag,
+        }
+    return {
+        "artifact_line": line_no,
+        "raw_citation": raw_citation,
+        "raw_path": raw_path,
+        "start_line": start_line,
+        "end_line": end_line,
+        "is_file_uri": is_file_uri,
+        "parse_error": None,
+        "check_tag": check_tag,
+    }
+
+
+def _extract_citations_from_line(line: str, line_no: int) -> list[dict[str, Any]]:
+    """Extract inline code and non-image, non-escaped Markdown link citations from one line."""
+    found: list[dict[str, Any]] = []
+    code_spans = _scan_inline_code_spans(line) if "`" in line else []
+
+    for start, end, inner, tick_len in code_spans:
+        # Only single-backtick code spans are citations (multi-backtick wraps literal examples).
+        if tick_len != 1:
+            continue
+        span = inner.strip()
+        cite_match = _INLINE_CITE_RE.fullmatch(span)
+        if not cite_match:
+            continue
+        raw_path = cite_match.group(1).strip()
+        found.append(
+            _build_line_range_citation(
+                line_no,
+                line[start:end],
+                raw_path,
+                cite_match.group(2),
+                cite_match.group(3),
+                is_file_uri=False,
+                check_tag=True,
+            )
+        )
+
+    masked = _mask_inline_code_spans(line, code_spans)
+    for match in _MD_LINK_RE.finditer(masked):
+        start_pos = match.start()
+        # Skip Markdown images (![alt](...)) and backslash-escaped links (\[label](...)).
+        if start_pos > 0 and masked[start_pos - 1] == "!" and not _is_escaped(masked, start_pos - 1):
+            continue
+        if _is_escaped(masked, start_pos):
+            continue
+        target = _strip_link_target(match.group(1))
+        lower = target.lower()
+        if lower.startswith(("http://", "https://")):
+            continue
+        frag_match = _MD_FRAG_LINE_RE.search(target)
+        if not frag_match:
+            continue
+        base_target = target[: frag_match.start()]
+        if not base_target:
+            continue
+        is_file_uri = lower.startswith("file:")
+        if not is_file_uri:
+            base_target = unquote(base_target)
+        found.append(
+            _build_line_range_citation(
+                line_no,
+                line[match.start() : match.end()],
+                base_target,
+                frag_match.group(1),
+                frag_match.group(2),
+                is_file_uri=is_file_uri,
+                check_tag=True,
+            )
+        )
+
+    return found
+
+
+def _match_fence_open(line: str) -> tuple[str, int] | None:
+    """Match a CommonMark opening code fence (0..3 leading spaces; backtick info has no '`')."""
+    match = _FENCE_OPEN_RE.match(line)
+    if not match:
+        return None
+    marker = match.group(1)
+    if marker[0] == "`" and "`" in line[match.end() :]:
+        return None
+    return marker[0], len(marker)
+
+
+def _is_fence_close(line: str, fence_char: str, fence_len: int) -> bool:
+    stripped = line.lstrip(" ")
+    leading_spaces = len(line) - len(stripped)
+    if leading_spaces > 3:
+        return False
+    tail = stripped.rstrip(" \t")
+    return len(tail) >= fence_len and tail == fence_char * len(tail)
+
+
+def _extract_md_citations(lines: list[str], *, line_offset: int = 0) -> list[dict[str, Any]]:
+    """Scan Markdown lines skipping CommonMark fenced code blocks (``` or ~~~, >= 3 chars)."""
+    found: list[dict[str, Any]] = []
+    fence_char: str | None = None
+    fence_len = 0
+
+    for idx, line in enumerate(lines, start=1):
+        if fence_char is None:
+            opened = _match_fence_open(line)
+            if opened is not None:
+                fence_char, fence_len = opened
+                continue
+        else:
+            if _is_fence_close(line, fence_char, fence_len):
+                fence_char = None
+                fence_len = 0
+            continue
+        found.extend(_extract_citations_from_line(line, line_offset + idx))
+    return found
+
+
+def _is_fence_line(line: str) -> bool:
+    return _match_fence_open(line) is not None
+
+
+def _line_has_real_evidence_tag(line: str) -> bool:
+    masked = _mask_inline_code_spans(line)
+    for match in _EVIDENCE_TAG_RE.finditer(masked):
+        if not _is_escaped(masked, match.start()):
+            return True
+    return False
+
+
+def _has_evidence_tag_in_block(lines: list[str], line_no: int) -> bool:
+    """Return True if unmasked [V], [C], or [I] appears on line_no or its scoped block."""
+    if not lines or line_no < 1 or line_no > len(lines):
+        return False
+    idx = line_no - 1
+    current = lines[idx]
+    if _line_has_real_evidence_tag(current):
+        return True
+
+    stripped = current.lstrip()
+    # Table row or heading: scope strictly to this line.
+    if stripped.startswith("|") or _HEADING_RE.match(current):
+        return False
+
+    # List item: scope to item line plus contiguous indented continuation lines only.
+    list_match = _LIST_ITEM_RE.match(current)
+    if list_match:
+        base_indent = len(list_match.group(1))
+        for j in range(idx + 1, len(lines)):
+            nxt = lines[j]
+            if not nxt.strip() or _is_fence_line(nxt) or _HEADING_RE.match(nxt) or nxt.lstrip().startswith("|"):
+                break
+            if _LIST_ITEM_RE.match(nxt):
+                break
+            if len(nxt) - len(nxt.lstrip()) <= base_indent:
+                break
+            if _line_has_real_evidence_tag(nxt):
+                return True
+        return False
+
+    # If this line is an indented continuation of a preceding list item, check that item's block.
+    cur_indent = len(current) - len(current.lstrip())
+    if cur_indent > 0:
+        parent_idx: int | None = None
+        for j in range(idx - 1, -1, -1):
+            prev = lines[j]
+            if not prev.strip() or _is_fence_line(prev) or _HEADING_RE.match(prev) or prev.lstrip().startswith("|"):
+                break
+            prev_list = _LIST_ITEM_RE.match(prev)
+            if prev_list:
+                if len(prev_list.group(1)) < cur_indent:
+                    parent_idx = j
+                break
+            if len(prev) - len(prev.lstrip()) == 0:
+                break
+        if parent_idx is not None:
+            return _has_evidence_tag_in_block(lines, parent_idx + 1)
+
+    # Paragraph: contiguous non-blank lines stopping at headings/fences/tables/lists.
+    start = idx
+    while start > 0:
+        prev = lines[start - 1]
+        if (
+            not prev.strip()
+            or _is_fence_line(prev)
+            or _HEADING_RE.match(prev)
+            or prev.lstrip().startswith("|")
+            or _LIST_ITEM_RE.match(prev)
+        ):
+            break
+        start -= 1
+
+    end = idx
+    while end + 1 < len(lines):
+        nxt = lines[end + 1]
+        if (
+            not nxt.strip()
+            or _is_fence_line(nxt)
+            or _HEADING_RE.match(nxt)
+            or nxt.lstrip().startswith("|")
+            or _LIST_ITEM_RE.match(nxt)
+        ):
+            break
+        end += 1
+
+    for j in range(start, end + 1):
+        if _line_has_real_evidence_tag(lines[j]):
+            return True
+    return False
+
+
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, val in pairs:
+        if key in obj:
+            raise ValueError(f"Duplicate JSON key rejected: {key!r}")
+        obj[key] = val
+    return obj
+
+
+def _parse_structured_citation(raw_value: str, line_no: int) -> dict[str, Any]:
+    """Parse a mandatory citation string from a JSON 'citation'/'citations' field."""
+    text = raw_value.strip()
+    if not text:
+        return {
+            "artifact_line": line_no,
+            "raw_citation": raw_value,
+            "raw_path": "",
+            "start_line": 0,
+            "end_line": 0,
+            "is_file_uri": False,
+            "parse_error": ("INVALID_LINE_RANGE", "Empty citation string."),
+            "check_tag": False,
+        }
+    if text.lower().startswith("file:"):
+        frag_match = _MD_FRAG_LINE_RE.search(text)
+        if not frag_match:
+            return {
+                "artifact_line": line_no,
+                "raw_citation": raw_value,
+                "raw_path": text,
+                "start_line": 0,
+                "end_line": 0,
+                "is_file_uri": True,
+                "parse_error": ("INVALID_LINE_RANGE", f"Missing #L<line> fragment in citation: {text!r}"),
+                "check_tag": False,
+            }
+        return _build_line_range_citation(
+            line_no,
+            raw_value,
+            text[: frag_match.start()],
+            frag_match.group(1),
+            frag_match.group(2),
+            is_file_uri=True,
+            check_tag=False,
+        )
+    cite_match = _INLINE_CITE_RE.fullmatch(text)
+    if not cite_match:
+        return {
+            "artifact_line": line_no,
+            "raw_citation": raw_value,
+            "raw_path": text,
+            "start_line": 0,
+            "end_line": 0,
+            "is_file_uri": False,
+            "parse_error": ("INVALID_LINE_RANGE", f"Citation must match <path>:L<start>[-L<end>]: {text!r}"),
+            "check_tag": False,
+        }
+    return _build_line_range_citation(
+        line_no,
+        raw_value,
+        cite_match.group(1).strip(),
+        cite_match.group(2),
+        cite_match.group(3),
+        is_file_uri=False,
+        check_tag=False,
+    )
+
+
+def _extract_json_citations(raw_text: str) -> list[dict[str, Any]]:
+    """Iteratively walk JSON via raw_decode preserving exact 1-based line numbers (no recursion limit)."""
+    decoder = json.JSONDecoder(parse_constant=_reject_json_constant)
+    n = len(raw_text)
+    pos = 0
+    line_no = 1
+    found: list[dict[str, Any]] = []
+
+    def _advance(end_pos: int) -> None:
+        nonlocal pos, line_no
+        if end_pos > pos:
+            line_no += len(_SPLIT_LINES_RE.findall(raw_text[pos:end_pos]))
+            pos = end_pos
+
+    def _skip_ws() -> None:
+        i = pos
+        while i < n and raw_text[i] in " \t\r\n":
+            i += 1
+        _advance(i)
+
+    def _invalid_field_entry(raw_val: Any, detail: str, entry_line: int) -> dict[str, Any]:
+        preview = repr(raw_val)
+        if len(preview) > 256:
+            preview = preview[:256] + "..."
+        return {
+            "artifact_line": entry_line,
+            "raw_citation": preview,
+            "raw_path": "",
+            "start_line": 0,
+            "end_line": 0,
+            "is_file_uri": False,
+            "parse_error": ("INVALID_LINE_RANGE", detail),
+            "check_tag": False,
+        }
+
+    # Explicit stack entries: [kind, mode, state]
+    # kind: "value" (state=None), "obj" (state="key"|"after_val"), "arr" (state="item"|"after_val")
+    stack: list[list[Any]] = [["value", "normal", None]]
+    while stack:
+        frame = stack[-1]
+        kind, mode, state = frame
+        _skip_ws()
+        if pos >= n:
+            raise RLToolError("ERR_CORRUPT_STATE", "Unexpected end of JSON artifact.", exit_code=2)
+
+        if kind == "obj":
+            ch = raw_text[pos]
+            if state == "start":
+                if ch == "}":
+                    _advance(pos + 1)
+                    stack.pop()
+                    continue
+                frame[2] = "key"
+                state = "key"
+            if state == "key":
+                if ch != '"':
+                    raise RLToolError("ERR_CORRUPT_STATE", "Expected JSON object key string.", exit_code=2)
+                try:
+                    key, key_end = decoder.raw_decode(raw_text, pos)
+                except (json.JSONDecodeError, ValueError) as exc:
+                    raise RLToolError("ERR_CORRUPT_STATE", f"Malformed JSON object key: {exc}", exit_code=2) from exc
+                _advance(key_end)
+                _skip_ws()
+                if pos >= n or raw_text[pos] != ":":
+                    raise RLToolError("ERR_CORRUPT_STATE", "Expected ':' after JSON object key.", exit_code=2)
+                _advance(pos + 1)
+                frame[2] = "after_val"
+                child_mode = "citations" if key == "citations" else ("citation" if key == "citation" else "normal")
+                stack.append(["value", child_mode, None])
+                continue
+            # state == "after_val"
+            if ch == ",":
+                _advance(pos + 1)
+                frame[2] = "key"
+                continue
+            if ch == "}":
+                _advance(pos + 1)
+                stack.pop()
+                continue
+            raise RLToolError("ERR_CORRUPT_STATE", f"Expected ',' or '}}' in JSON object at line {line_no}.", exit_code=2)
+
+        if kind == "arr":
+            ch = raw_text[pos]
+            if state == "start":
+                if ch == "]":
+                    _advance(pos + 1)
+                    stack.pop()
+                    continue
+                frame[2] = "after_val"
+                stack.append(["value", mode, None])
+                continue
+            # state == "after_val"
+            if ch == ",":
+                _advance(pos + 1)
+                frame[2] = "after_val"
+                stack.append(["value", mode, None])
+                continue
+            if ch == "]":
+                _advance(pos + 1)
+                stack.pop()
+                continue
+            raise RLToolError("ERR_CORRUPT_STATE", f"Expected ',' or ']' in JSON array at line {line_no}.", exit_code=2)
+
+        # kind == "value"
+        stack.pop()
+        start_line = line_no
+        ch = raw_text[pos]
+        if ch == "{":
+            if mode in ("citations", "citation", "citations_item"):
+                try:
+                    val, end_pos = decoder.raw_decode(raw_text, pos)
+                except (json.JSONDecodeError, ValueError, RecursionError) as exc:
+                    raise RLToolError("ERR_CORRUPT_STATE", f"Malformed or excessively nested JSON value: {exc}", exit_code=2) from exc
+                detail = (
+                    "Expected citation string inside 'citations' list, got dict."
+                    if mode == "citations_item"
+                    else f"'{mode}' field must be {'a list of citation strings' if mode == 'citations' else 'a string'}, got dict."
+                )
+                found.append(_invalid_field_entry(val, detail, start_line))
+                _advance(end_pos)
+                continue
+            _advance(pos + 1)
+            stack.append(["obj", "normal", "start"])
+        elif ch == "[":
+            if mode in ("citation", "citations_item"):
+                try:
+                    val, end_pos = decoder.raw_decode(raw_text, pos)
+                except (json.JSONDecodeError, ValueError, RecursionError) as exc:
+                    raise RLToolError("ERR_CORRUPT_STATE", f"Malformed or excessively nested JSON value: {exc}", exit_code=2) from exc
+                detail = (
+                    "Expected citation string inside 'citations' list, got list."
+                    if mode == "citations_item"
+                    else "'citation' field must be a string, got list."
+                )
+                found.append(_invalid_field_entry(val, detail, start_line))
+                _advance(end_pos)
+                continue
+            item_mode = "citations_item" if mode == "citations" else "normal"
+            _advance(pos + 1)
+            stack.append(["arr", item_mode, "start"])
+        elif ch == '"':
+            try:
+                val, end_pos = decoder.raw_decode(raw_text, pos)
+            except (json.JSONDecodeError, ValueError) as exc:
+                raise RLToolError("ERR_CORRUPT_STATE", f"Malformed JSON string: {exc}", exit_code=2) from exc
+            if mode in ("citations_item", "citation"):
+                found.append(_parse_structured_citation(val, start_line))
+            elif mode == "citations":
+                found.append(
+                    _invalid_field_entry(
+                        val,
+                        "'citations' field must be a list of citation strings.",
+                        start_line,
+                    )
+                )
+            elif "`" in val or "](" in val:
+                # Route through Markdown scanner so fenced code blocks in JSON strings are ignored.
+                extracted = _extract_md_citations(_split_lines_strict(val))
+                for cite in extracted:
+                    cite["artifact_line"] = start_line
+                    cite["check_tag"] = False
+                found.extend(extracted)
+            _advance(end_pos)
+        else:
+            try:
+                val, end_pos = decoder.raw_decode(raw_text, pos)
+            except (json.JSONDecodeError, ValueError) as exc:
+                raise RLToolError("ERR_CORRUPT_STATE", f"Malformed JSON scalar: {exc}", exit_code=2) from exc
+            if mode == "citations":
+                found.append(
+                    _invalid_field_entry(
+                        val,
+                        f"'citations' field must be a list of citation strings, got {type(val).__name__}.",
+                        start_line,
+                    )
+                )
+            elif mode == "citations_item":
+                found.append(
+                    _invalid_field_entry(
+                        val,
+                        f"Expected citation string inside 'citations' list, got {type(val).__name__}.",
+                        start_line,
+                    )
+                )
+            elif mode == "citation":
+                found.append(
+                    _invalid_field_entry(
+                        val,
+                        f"'citation' field must be a string, got {type(val).__name__}.",
+                        start_line,
+                    )
+                )
+            _advance(end_pos)
+
+    _skip_ws()
+    if pos < n:
+        raise RLToolError("ERR_CORRUPT_STATE", f"Trailing data after JSON root at line {line_no}.", exit_code=2)
+    return found
+
+
+def _count_file_lines(path: Path, cache: dict[Path, int]) -> int:
+    """Consistent streaming line counter across all file sizes (handles CRLF, LF, and CR)."""
+    if path in cache:
+        return cache[path]
+    size = path.stat().st_size
+    if size == 0:
+        cache[path] = 0
+        return 0
+    count = 0
+    prev_was_cr = False
+    last_byte = b""
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(65_536)
+            if not chunk:
+                break
+            if prev_was_cr:
+                # Earlier '\r' already counted as one break; consume paired '\n' if present.
+                if chunk[:1] == b"\n":
+                    chunk = chunk[1:]
+                prev_was_cr = False
+                if not chunk:
+                    continue
+            # Count '\r\n' as one, standalone '\n' as one, standalone '\r' as one.
+            cr_count = chunk.count(b"\r")
+            lf_count = chunk.count(b"\n")
+            crlf_count = chunk.count(b"\r\n")
+            count += cr_count + lf_count - crlf_count
+            if chunk[-1:] == b"\r":
+                prev_was_cr = True
+            last_byte = chunk[-1:]
+    if last_byte and last_byte not in (b"\n", b"\r"):
+        count += 1
+    cache[path] = count
+    return count
+
+
+def _collect_verify_targets(repo_root: Path, target_path: Path) -> list[Path]:
+    """Return deterministically sorted .md/.json artifact files under target_path."""
+    if target_path.is_file():
+        return [target_path]
+
+    try:
+        sandbox_root = (repo_root / ".reverse-learn" / "sandbox").resolve()
+        target_resolved = target_path.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise RLToolError("ERR_UNSAFE_PATH", f"Cannot resolve scan target: {exc}", exit_code=2) from exc
+    allow_sandbox = target_resolved.is_relative_to(sandbox_root)
+
+    files: list[Path] = []
+    stack: list[Path] = [target_resolved]
+    while stack:
+        current = stack.pop()
+        subdirs: list[Path] = []
+        file_entries: list[Path] = []
+        try:
+            with os.scandir(current) as it:
+                for entry in it:
+                    if _is_reparse_or_symlink(entry):
+                        continue
+                    entry_path = Path(entry.path)
+                    if entry.is_dir(follow_symlinks=False):
+                        if entry.name in _CITE_SKIP_DIRS:
+                            continue
+                        try:
+                            resolved_entry = entry_path.resolve()
+                        except (OSError, RuntimeError):
+                            continue
+                        if not allow_sandbox and resolved_entry == sandbox_root:
+                            continue
+                        subdirs.append(entry_path)
+                    elif entry.is_file(follow_symlinks=False):
+                        rel_posix = entry_path.relative_to(repo_root).as_posix()
+                        if is_secret_filename(rel_posix):
+                            continue
+                        if entry_path.suffix.lower() in _CITE_EXTS:
+                            file_entries.append(entry_path)
+        except OSError as exc:
+            raise RLToolError(
+                "ERR_IO_FAILED",
+                f"Cannot scan directory {current.name}: {exc}",
+                exit_code=3,
+            ) from exc
+        subdirs.sort(key=lambda p: p.relative_to(repo_root).as_posix())
+        for sub in reversed(subdirs):
+            stack.append(sub)
+        file_entries.sort(key=lambda p: p.relative_to(repo_root).as_posix())
+        files.extend(file_entries)
+
+    files.sort(key=lambda p: p.relative_to(repo_root).as_posix())
+    return files
+
+
+def _read_cite_artifact(path: Path) -> str:
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise RLToolError("ERR_IO_FAILED", f"Cannot stat artifact {path.name}: {exc}", exit_code=3) from exc
+    if size > MAX_CITE_ARTIFACT_BYTES:
+        raise RLToolError(
+            "ERR_INVALID_ARGS",
+            f"Artifact exceeds {MAX_CITE_ARTIFACT_BYTES} bytes: {path.name}",
+            exit_code=2,
+        )
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise RLToolError("ERR_IO_FAILED", f"Cannot read artifact {path.name}: {exc}", exit_code=3) from exc
+    if len(raw) > MAX_CITE_ARTIFACT_BYTES:
+        raise RLToolError(
+            "ERR_INVALID_ARGS",
+            f"Artifact exceeds {MAX_CITE_ARTIFACT_BYTES} bytes: {path.name}",
+            exit_code=2,
+        )
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise RLToolError(
+            "ERR_CORRUPT_STATE",
+            f"Invalid UTF-8 encoding in artifact {path.name}: {exc}",
+            exit_code=2,
+        ) from exc
+
+
+def run_verify_cite(
+    repo_path: Path | str,
+    target_path: Path | str,
+    *,
+    require_citations: bool = False,
+    check_tags: bool = False,
+) -> dict[str, Any]:
+    """Read-only verification of source citations inside .md/.json artifacts (REQ-03)."""
+    raw_repo = str(repo_path)
+    raw_target = str(target_path)
+    if not raw_repo.strip():
+        raise RLToolError("ERR_INVALID_ARGS", "Repository path must be non-empty.", exit_code=2)
+    if not raw_target.strip():
+        raise RLToolError("ERR_INVALID_ARGS", "Target path must be non-empty.", exit_code=2)
+
+    repo_p = Path(raw_repo)
+    if not repo_p.exists() or not repo_p.is_dir():
+        raise RLToolError(
+            "ERR_REPO_NOT_FOUND",
+            f"Repository directory not found: {repo_p}",
+            exit_code=3,
+        )
+    try:
+        repo_root = repo_p.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise RLToolError("ERR_REPO_NOT_FOUND", f"Invalid repository root: {exc}", exit_code=3) from exc
+
+    resolved_target = resolve_safe_path(repo_root, raw_target, allow_absolute_inside_repo=True)
+    target_rel = resolved_target.relative_to(repo_root).as_posix()
+    if is_secret_filename(raw_target) or is_secret_filename(target_rel):
+        raise RLToolError(
+            "ERR_UNSAFE_PATH",
+            f"Refusing to scan secret-denylisted target: {raw_target!r}",
+            exit_code=2,
+        )
+    if not resolved_target.exists():
+        raise RLToolError(
+            "ERR_INVALID_ARGS",
+            f"Target path not found inside repository: {raw_target!r}",
+            exit_code=2,
+        )
+    if resolved_target.is_file() and resolved_target.suffix.lower() not in _CITE_EXTS:
+        raise RLToolError(
+            "ERR_INVALID_ARGS",
+            f"Unsupported artifact extension (expected .md or .json): {target_rel!r}",
+            exit_code=2,
+        )
+
+    artifacts = _collect_verify_targets(repo_root, resolved_target)
+    line_cache: dict[Path, int] = {}
+    broken: list[dict[str, Any]] = []
+    checked_count = 0
+
+    for artifact in artifacts:
+        art_rel = artifact.relative_to(repo_root).as_posix()
+        raw_text = _read_cite_artifact(artifact)
+        is_md = artifact.suffix.lower() == ".md"
+        if is_md:
+            md_lines = _split_lines_strict(raw_text)
+            citations = _extract_md_citations(md_lines)
+        else:
+            md_lines = []
+            try:
+                json.loads(
+                    raw_text,
+                    parse_constant=_reject_json_constant,
+                    object_pairs_hook=_reject_duplicate_json_keys,
+                )
+            except (json.JSONDecodeError, ValueError, RecursionError) as exc:
+                raise RLToolError(
+                    "ERR_CORRUPT_STATE",
+                    f"Malformed or excessively nested JSON in artifact {art_rel}: {exc}",
+                    exit_code=2,
+                ) from exc
+            citations = _extract_json_citations(raw_text)
+
+        for cite in citations:
+            checked_count += 1
+            art_line = cite["artifact_line"]
+            raw_citation = cite["raw_citation"]
+            if cite["parse_error"] is not None:
+                reason, detail = cite["parse_error"]
+                broken.append(
+                    {
+                        "artifact": art_rel,
+                        "artifact_line": art_line,
+                        "raw_citation": raw_citation,
+                        "reason": reason,
+                        "detail": detail,
+                    }
+                )
+                continue
+
+            raw_cite_path = cite["raw_path"]
+            is_file_uri = cite["is_file_uri"]
+            start_line = cite["start_line"]
+            end_line = cite["end_line"]
+
+            # 1. Path containment & secret non-read check.
+            try:
+                check_path = _file_uri_to_local_path(raw_cite_path) if is_file_uri else raw_cite_path
+                resolved_cite = resolve_safe_path(
+                    repo_root,
+                    check_path,
+                    allow_absolute_inside_repo=is_file_uri,
+                )
+            except RLToolError as exc:
+                reason = "PATH_OUTSIDE_REPO" if exc.code == "ERR_PATH_OUTSIDE_REPO" else "UNSAFE_PATH"
+                broken.append(
+                    {
+                        "artifact": art_rel,
+                        "artifact_line": art_line,
+                        "raw_citation": raw_citation,
+                        "reason": reason,
+                        "detail": exc.message,
+                    }
+                )
+                continue
+
+            cite_rel = resolved_cite.relative_to(repo_root).as_posix()
+            if is_secret_filename(check_path) or is_secret_filename(cite_rel):
+                broken.append(
+                    {
+                        "artifact": art_rel,
+                        "artifact_line": art_line,
+                        "raw_citation": raw_citation,
+                        "reason": "UNSAFE_PATH",
+                        "detail": "Secret-denylisted file cannot be cited or read.",
+                    }
+                )
+                continue
+
+            # 2. Line range sanity.
+            if start_line < 1 or end_line < start_line:
+                broken.append(
+                    {
+                        "artifact": art_rel,
+                        "artifact_line": art_line,
+                        "raw_citation": raw_citation,
+                        "reason": "INVALID_LINE_RANGE",
+                        "detail": f"Invalid line range L{start_line}-L{end_line}.",
+                    }
+                )
+                continue
+
+            # 3. Existence & regular file (resolve_safe_path already blocked escaping symlinks/junctions).
+            if not resolved_cite.exists() or not resolved_cite.is_file():
+                detail = (
+                    f"Cited file does not exist: {cite_rel}"
+                    if not resolved_cite.exists()
+                    else f"Cited path is not a regular file: {cite_rel}"
+                )
+                broken.append(
+                    {
+                        "artifact": art_rel,
+                        "artifact_line": art_line,
+                        "raw_citation": raw_citation,
+                        "reason": "FILE_NOT_FOUND",
+                        "detail": detail,
+                    }
+                )
+                continue
+
+            # 4. Line bounds check.
+            try:
+                total_lines = _count_file_lines(resolved_cite, line_cache)
+            except OSError as exc:
+                broken.append(
+                    {
+                        "artifact": art_rel,
+                        "artifact_line": art_line,
+                        "raw_citation": raw_citation,
+                        "reason": "FILE_NOT_FOUND",
+                        "detail": f"Cannot read cited file: {exc}",
+                    }
+                )
+                continue
+
+            if end_line > total_lines:
+                broken.append(
+                    {
+                        "artifact": art_rel,
+                        "artifact_line": art_line,
+                        "raw_citation": raw_citation,
+                        "reason": "LINE_OUT_OF_RANGE",
+                        "detail": f"Line {end_line} exceeds {total_lines} lines in {cite_rel}.",
+                    }
+                )
+                continue
+
+            # 5. Optional evidence-tag enforcement (.md only; JSON citation arrays exempt).
+            if check_tags and is_md and cite["check_tag"]:
+                if not _has_evidence_tag_in_block(md_lines, art_line):
+                    broken.append(
+                        {
+                            "artifact": art_rel,
+                            "artifact_line": art_line,
+                            "raw_citation": raw_citation,
+                            "reason": "MISSING_EVIDENCE_TAG",
+                            "detail": "Missing [V], [C], or [I] evidence tag on cited line or block.",
+                        }
+                    )
+
+    if require_citations and checked_count == 0:
+        broken.append(
+            {
+                "artifact": target_rel,
+                "artifact_line": 1,
+                "raw_citation": "",
+                "reason": "NO_CITATIONS_FOUND",
+                "detail": "No source citations found while --require-citations is enabled.",
+            }
+        )
+
+    if broken:
+        raise RLToolError(
+            "ERR_BROKEN_CITATIONS",
+            f"Found {len(broken)} invalid citation(s) in {target_rel}",
+            exit_code=1,
+            details={
+                "target": target_rel,
+                "files_scanned": len(artifacts),
+                "checked_count": checked_count,
+                "broken_count": len(broken),
+                "broken": broken,
+            },
+        )
+
+    return {
+        "target": target_rel,
+        "files_scanned": len(artifacts),
+        "checked_count": checked_count,
+        "broken_count": 0,
+        "require_citations": require_citations,
+        "check_tags": check_tags,
+    }
+
+
 def _emit(payload: dict[str, Any]) -> None:
     sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
@@ -1383,6 +2406,23 @@ def _build_parser() -> _JSONArgumentParser:
 
     p_recon = sub.add_parser("recon", help="Scan a repository and emit .reverse-learn/recon.json.")
     p_recon.add_argument("--repo", required=True, help="Path to target repository.")
+
+    p_verify = sub.add_parser(
+        "verify-cite",
+        help="Verify source citations inside .md/.json artifacts (read-only).",
+    )
+    p_verify.add_argument("--repo", required=True, help="Path to target repository.")
+    p_verify.add_argument("--target", required=True, help="Artifact file or directory inside repository.")
+    p_verify.add_argument(
+        "--require-citations",
+        action="store_true",
+        help="Fail if zero citations are found across scanned artifacts.",
+    )
+    p_verify.add_argument(
+        "--check-tags",
+        action="store_true",
+        help="Require [V], [C], or [I] evidence tags on cited Markdown lines or blocks.",
+    )
     return parser
 
 
@@ -1399,6 +2439,19 @@ def main(argv: list[str] | None = None) -> int:
             if not args.repo or not args.repo.strip():
                 raise RLToolError("ERR_INVALID_ARGS", "Repository path must be non-empty.", exit_code=2)
             data = run_recon(args.repo)
+            _emit({"ok": True, "command": command, "data": data})
+            return 0
+        if command == "verify-cite":
+            if not args.repo or not args.repo.strip():
+                raise RLToolError("ERR_INVALID_ARGS", "Repository path must be non-empty.", exit_code=2)
+            if not args.target or not args.target.strip():
+                raise RLToolError("ERR_INVALID_ARGS", "Target path must be non-empty.", exit_code=2)
+            data = run_verify_cite(
+                args.repo,
+                args.target,
+                require_citations=bool(args.require_citations),
+                check_tags=bool(args.check_tags),
+            )
             _emit({"ok": True, "command": command, "data": data})
             return 0
         raise RLToolError("ERR_INVALID_ARGS", f"Unknown command: {command}", exit_code=2)

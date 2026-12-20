@@ -65,7 +65,7 @@
   - Inspect `git status` and `git diff --staged` (confirming zero secrets, zero leaked home paths, and zero code in `skills/` or `tools/`), stage **named Phase 0–2 docs/config files only** (never `git add .`), and create a clean baseline Conventional Commit so Phase 3 starts from a valid `HEAD`.
   - Log all handshake evidence in `progress.md`, update `AGENTS.md` `Current Cycle & Phase`, and **STOP at Phase 2 Checkpoint** awaiting explicit user sign-off before reading Phase 3 skills and expanding Phase 3.
 
-## Phase 3: Organization — 3-Layer Build (Expanded — Awaiting Approval to Start Slice 3.1)
+## Phase 3: Organization — 3-Layer Build (In Progress — Batch 1 [Slices 3.1–3.2] Complete)
 > **Loaded Skills & References Before Planning:** `scope/SKILL.md`, `references/stack-matrix.md`, `references/spec-and-convergence.md`, `references/review-and-quality.md`, `references/caching-and-scaling.md`, `references/ai-and-agents.md`, `references/skills-and-safety.md`, `test-driven-development/SKILL.md` (+ `writing-good-tests.md`), `requesting-code-review/SKILL.md` (+ `code-reviewer.md`), `verification-before-completion/SKILL.md`, `systematic-debugging/SKILL.md`, and `.agents/skills/skill-creator/SKILL.md` (+ `references/schemas.md`, `scripts/quick_validate.py`, `scripts/package_skill.py`).
 > *(Stack-conditional `supabase`, `stripe-best-practices`, Layer 6/9/10, and Layer 1 UI skills are `N/A` per `findings.md`. Conditional `subagent-driven-development` is omitted for this T1 sequential `1–2`-slice batch build so active skill count stays at `6` and `rl_tool.py` / `task_plan.md` edits never collide.)*
 > **Execution Guardrails:** Update governing `architecture/` SOP *before* code; strict TDD (`write failing test -> verify fail -> implement -> verify pass -> refactor -> Guard-the-Bar & fresh read-only adversarial review -> flush task_plan.md/progress.md -> named-file commit`); `<= 2` code files per slice (`<= 5` ceiling); pause at **Slice-Batch Checkpoints** every `1–2` slices; zero mutations to real `~/.reverse-learn/`, `~/.gemini/`, or `~/.claude/` during tests.
@@ -78,9 +78,9 @@
 - **Merge Blockers vs. Deploy Blockers:**
   - *Phase 3 Merge Blockers:* All 9 slices green; `python tools/check.py` (`exit 0`), `compileall` clean, `package_skill.py` `.skill` zip clean (excluding `evals/`), fresh read-only adversarial review clean (plus blind pass on one-way-door security/worktree/installer Slices `3.1`, `3.2`, `3.3`, `3.9`), and Pre-Checkpoint Convergence Audit `Converged`. Additive CLI flags (`--check-tags`, `--home-dir`, `--add-golden-path`, `--register-module`, `--copy-env`) default to safe/no-op behavior.
   - *Phase 5 Deploy / Target-Acceptance Blockers (Not Phase 3 Merge Blockers):* GitHub remote + pinned `.github/workflows/ci.yml` (`ubuntu-latest` + `windows-latest`), user-approved global install into `~/.gemini/config/skills/reverse-learn` and `~/.claude/skills/reverse-learn`, and **Co-Pilot Live Verification** on a real portfolio repo.
-- **Pending Law-Doc Sync (Flagged by Pre-Build Consistency Audit — Confirm Before Slice 3.1):**
-  - `[AUDIT-D01]` Confirm adding optional `[--check-tags]` to `architecture/schemas.md` L90 `verify-cite` signature (syncing with `findings.md` L33).
-  - `[AUDIT-D02]` Confirm adding optional `[--home-dir <path>] [--add-golden-path <slug>] [--register-module <id:tier:title>]` to `architecture/schemas.md` L102 `state update` signature (so Phase 1 & Phase 4 populate `golden_paths` and `modules` deterministically via CLI).
+- **Law-Doc Sync (Confirmed & Synced in `architecture/schemas.md` Before Slice 3.2):**
+  - `[AUDIT-D01]` *(Synced)* Added optional `[--check-tags]` and disambiguated exit `1`/`2` contract to `architecture/schemas.md` L90–L92 (`verify-cite`).
+  - `[AUDIT-D02]` *(Synced)* Added optional `[--home-dir <path>] [--add-golden-path <slug>] [--register-module <id:tier:title>]` to `architecture/schemas.md` L102 (`state update`).
 
 ---
 
@@ -110,11 +110,11 @@
   3. `REQ-03` / `T-01` hostile citations: `../../.ssh/id_rsa:L1`, sibling-prefix `../repo-other/a.py:L1`, absolute path `/etc/passwd:L1`, symlink pointing outside `--repo`, Windows reserved names (`CON:L1`, `nul.txt:L1`, `COM1:L1`), NTFS ADS (`src/a.py:secret:$DATA:L1`), missing file, `L0`, inverted `L5-L2`, and `Lend > line_count`.
   4. Hostile `--target` escaping `--repo` or using reserved name returns `exit 2`; pure read-only check leaves zero writes inside `<repo>`.
 - **Steps:**
-  - [ ] Update `architecture/cli-engine.md` with `verify-cite` grammar and error taxonomy.
-  - [ ] Write failing `tests/test_rl_verify_cite.py` and verify RED.
-  - [ ] Implement `cmd_verify_cite` in `skills/reverse-learn/scripts/rl_tool.py`; verify full test suite GREEN + `compileall`.
-  - [ ] Run Guard-the-Bar + fresh read-only adversarial review **+ blind pass**; fix findings.
-  - [ ] Flush `task_plan.md` (`[x]`), `progress.md`, named-file commit, and **STOP at Slice-Batch Checkpoint 1** (Slices `3.1`–`3.2`).
+  - [x] Update `architecture/cli-engine.md` with `verify-cite` grammar and error taxonomy.
+  - [x] Write failing `tests/test_rl_verify_cite.py` and verify RED.
+  - [x] Implement `cmd_verify_cite` in `skills/reverse-learn/scripts/rl_tool.py`; verify full test suite GREEN + `compileall`.
+  - [x] Run Guard-the-Bar + fresh read-only adversarial review **+ blind pass**; fix findings.
+  - [x] Flush `task_plan.md` (`[x]`), `progress.md`, named-file commit, and **STOP at Slice-Batch Checkpoint 1** (Slices `3.1`–`3.2`).
 
 ### Slice 3.3 — Isolated Git Worktree Sandbox (`rl_tool.py sandbox`) *(One-Way Door: Blind Review Pass Required)*
 - **Files (`2` code + `1` SOP):** `architecture/cli-engine.md` (update), `skills/reverse-learn/scripts/rl_tool.py` (edit), `tests/test_rl_sandbox.py` (new).
