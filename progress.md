@@ -589,3 +589,28 @@
   - **`Local Checks`: `PASS`** (Windows host, `Python 3.14.2`, `Git 2.52.0.windows.1`, `gitleaks 8.30.1`, full/fast canonical checks, 5 standalone negative-path proofs, `.skill` zip & link/copy installer rollback smoke tests).
   - **`Target Acceptance`: `NOT PERFORMED`** (live GitHub Actions `ubuntu-latest` + `windows-latest` CI, global skill installation, and **Co-Pilot Live Verification** on a real portfolio repo pending Steps `5.4`–`5.5`).
 - **Status:** Slice 5.2 Complete — Ready for Slice 5.3 (Final Pre-Gate 2 Adversarial & Blind Code Review).
+
+---
+
+## Cycle 1 — Phase 5, Slice 5.3: Final Pre-Gate 2 Adversarial & Blind Code Review (2026-12-21)
+- **Review Dispatch (Strictly Read-Only Fresh Subagents):**
+  - **Pre-Gate 2 Adversarial Reviewer** (`fb13bb8..22c0e07` pinned in `.tmp/review-5.3.patch` + locked contracts): `0` Spec findings, `0` Standards findings; all `10/10` verifiable Gate 2 claims in `progress.md` Slices 5.1–5.2 graded **`held`** (`1` runtime timing/scratch-dir claim honestly marked `unverifiable` under read-only mode).
+  - **Pre-Gate 2 Blind Reviewer** (code & CI only: `.tmp/review-5.3-ci-blind.patch`, `tools/install.py`, `tools/check.py` — zero plan/session framing): surfaced `1` `HIGH`, `4` `MEDIUM`, and `3` `LOW` findings (of which `LOW #6` is already parked as `B-05` for Cycle 2 and `LOW #7` was refuted against the locked contract).
+- **All 6 Actionable Findings Resolved & Verified Closed in Round 2 Interdiff (`0` New Findings):**
+  1. **`HIGH #1` (POSIX `--mode link` idempotency):** Updated `tools/install.py:_classify_existing_target` to classify live symlinks resolving to an owned `reverse-learn` directory as `"dir_link"` on both POSIX and Windows (preventing `lstat` `S_IFLNK` false-negatives on `ubuntu-latest`).
+  2. **`MEDIUM #2` (Quoted YAML inline comments):** Fixed `_parse_yaml_quoted_double` and `_parse_yaml_quoted_single` in `tools/install.py` to accept whitespace-preceded `# comment` after quoted scalars and removed unreachable dead code.
+  3. **`MEDIUM #3` (Live symlink/junction ownership guard):** Extracted `_verify_owned_skill_dir` in `tools/install.py`; live links pointing to non-directories or foreign directories now fail closed (`exit 2`, `ERR_UNSAFE_PATH`) while dangling links remain safely uninstallable/replaceable.
+  4. **`MEDIUM #4` (Atomic `--verify` rollback):** Moved `_verify_installed` inside `_install_link` and `_install_copy` *before* `_cleanup_backup_after_install`, restoring `backup_path` on reinstall verify failure (and removing newly-created broken targets on fresh install verify failure), preserving backwards-compatible 3-arg calls when `verify=False`.
+  5. **`MEDIUM #5` (Python `3.10`–`3.11` zero-test guard):** Updated `tools/check.py:_check_unittest` to fail loudly (`passed: false`) when `tests/` has `0` test modules (`modules_run: 0`) or any `unittest` run outputs `Ran 0 tests` (even with `exit 0` on Python `3.10`–`3.11`).
+  6. **`LOW #8` (CI concurrency & link-mode parity):** Updated `.github/workflows/ci.yml` to `cancel-in-progress: ${{ github.event_name == 'pull_request' }}` and expanded Step 8 to verify both `--mode link` (including 2nd-run `status == "unchanged"` idempotency + `--uninstall`) and `--mode copy` (`verified: true` + `--uninstall`) using `os.path.lexists`.
+  - Updated governing SOP `architecture/tooling-and-ci.md` *before* code edits and added seam regression tests in `tests/test_install_tool.py` (`test_blind_review_hardening_regressions`) and `tests/test_check_tool.py` (`empty_tests_dir_fails_with_zero_modules_run`, `zero_tests_ran_exit_0_still_fails_python310_parity`).
+  - Round 2 interdiff check (`Pre-Gate 2 Blind Reviewer` on `.tmp/review-5.3-r2.patch`): all 6 findings graded **`closed`**; **`0` new findings survived refutation**.
+- **Fresh Uncontended Terminal Verification Evidence (Post-Final-Edit, Patches Deleted):**
+  - `python tools/check.py` (full, uncontended) → `FULL_CHECK_RC=0 ELAPSED=21.38s` (`ok: true`, `quick_validate: "passed"`, `files_checked: 18`, `eval_count: 6`, `links_checked: 76`, `compileall: ["skills", "tools", "tests"]`, `modules_run: 9`).
+  - `python tools/check.py --fast` → `FAST_CHECK_RC=0 ELAPSED=14.54s` (`ok: true`, `45.46s` headroom under `.agents/hooks.json`'s `60s` cap).
+  - `python -m compileall -q skills/ tools/ tests/` → `COMPILEALL_RC=0`; `unittest` discovery = `49` test cases (`49/49` green).
+  - Local mirror of updated `.github/workflows/ci.yml` YAML & Step 8 link+copy idempotency/uninstall check → `CI_INSTALL_MIRROR_OK=True`, `TMP_ITEMS=[]` (`.tmp/review-*.patch` and `.tmp/ci-install-*` cleaned up).
+- **Verification Split:**
+  - **`Local Checks`: `PASS`** (Windows host, `Python 3.14.2`, full + fast canonical gates, `49/49` tests, Round 2 interdiff `0` findings).
+  - **`Target Acceptance`: `NOT PERFORMED`** (live GitHub Actions `ubuntu-latest` + `windows-latest` CI, global skill installation, and **Co-Pilot Live Verification** on a real portfolio repo pending Ask-First Steps `5.4`–`5.5`).
+- **Status:** Slice 5.3 Complete — **STOPPED before Ask-First Step 5.4** (Remote CI push & Global Skill Install require explicit user approval).

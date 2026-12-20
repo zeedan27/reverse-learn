@@ -301,7 +301,7 @@
     - Clean up `.tmp/gate2-smoke/`, `.tmp/gate2-install/`, and `.tmp/dist/` completely.
   - **Right-Sized `Deferred` / `N/A` Gate 2 Audit Matrix (Mapped to `findings.md` §3.3):** Log explicit `N/A (Deferred)` status with revisit triggers for cloud/web-only Gate 2 items: multi-tenant Auth/OAuth & DB RLS (`Layers 3/4 Lite`), server pricing/webhooks/HTTP security headers/HSTS/CORS (`Layers 1/2/8 Headless CLI`), HTTP rate limiting (`Layer 9 Deferred`), preview/branch crons & outbound messaging (`N/A`), Expand-and-Contract DB migrations & backups (`Layer 3 Lite`), HTTP `/healthz/*` probes & CDN/autoscaling (`Layers 10/11 Deferred`), and cloud billing/ToS (`Layer 6 Deferred`, `$0` spend).
 
-- [ ] **5.3 Final Pre-Gate 2 Adversarial & Blind Code Review (`requesting-code-review` + `references/review-and-quality.md`):**
+- [x] **5.3 Final Pre-Gate 2 Adversarial & Blind Code Review (`requesting-code-review` + `references/review-and-quality.md`):**
   - Dispatch a fresh-context, strictly read-only **Pre-Gate 2 Adversarial Reviewer** against the Phase 5 diff (`.github/workflows/ci.yml`, `architecture/tooling-and-ci.md`, Gate 2 evidence) **plus a Blind Pass** on the CI workflow and release/rollback scripts (pinned diff only — no session framing).
   - Resolve any `CRITICAL`/`HIGH`/`MEDIUM` findings, re-verify `python tools/check.py` (`exit 0`), and clean up any `.tmp/review-*.patch` files.
 

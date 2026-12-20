@@ -644,6 +644,95 @@ class InstallToolTests(unittest.TestCase):
             self.assertEqual(names, EXPECTED_RUNTIME_ZIP_ENTRIES)
             self.assertFalse(any("evals/" in n or "__pycache__/" in n or n.endswith(".pyc") for n in names))
 
+    def test_blind_review_hardening_regressions(self) -> None:
+        install_tool = _load_install_tool()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Quoted YAML scalars with whitespace-preceded inline comments are accepted (#2)
+            self.assertEqual(install_tool._parse_yaml_quoted_double('"reverse-learn" # ok'), "reverse-learn")
+            self.assertEqual(install_tool._parse_yaml_quoted_single("'reverse-learn' # ok"), "reverse-learn")
+            with self.assertRaises(ValueError):
+                install_tool._parse_yaml_quoted_double('"reverse-learn"#no-space')
+            with self.assertRaises(ValueError):
+                install_tool._parse_yaml_quoted_single("'reverse-learn'#no-space")
+            with self.assertRaises(ValueError):
+                install_tool._parse_yaml_quoted_double('"reverse-learn" trailing')
+
+            # 2. POSIX directory symlink classification returns "dir_link" (#1)
+            link_root = Path(tmp) / "posix-class-dest"
+            rc_lk, payload_lk = install_tool.run_install(REPO_ROOT, mode="link", dest_root=link_root, verify=True)
+            self.assertEqual(rc_lk, 0, msg=payload_lk)
+            link_dest = link_root / "reverse-learn"
+            # Simulate POSIX lstat where S_IFLNK is set (S_ISDIR False, no st_file_attributes)
+            fake_posix_st = mock.MagicMock(st_mode=stat.S_IFLNK | 0o777)
+            del fake_posix_st.st_file_attributes
+            orig_lstat = install_tool._lstat_or_none
+
+            def _posix_lstat(p: Path):
+                return fake_posix_st if p == link_dest else orig_lstat(p)
+
+            with mock.patch.object(install_tool, "_lstat_or_none", side_effect=_posix_lstat), mock.patch.object(
+                install_tool.os, "name", "posix"
+            ):
+                self.assertEqual(install_tool._classify_existing_target(link_dest), "dir_link")
+
+            # 3. Live symlink/junction to a foreign directory is refused on install & uninstall (#3)
+            foreign_dir = Path(tmp) / "foreign-dir"
+            foreign_dir.mkdir()
+            (foreign_dir / "notes.txt").write_text("user-data", encoding="utf-8")
+            foreign_link_root = Path(tmp) / "foreign-link-root"
+            foreign_link_root.mkdir()
+            foreign_link = foreign_link_root / "reverse-learn"
+            _make_dir_link_for_test(foreign_dir, foreign_link)
+
+            rc_fu, payload_fu = install_tool.run_install(REPO_ROOT, dest_root=foreign_link_root, uninstall=True)
+            self.assertEqual(rc_fu, 2, msg=payload_fu)
+            self.assertEqual(payload_fu["error"]["code"], "ERR_UNSAFE_PATH")
+            self.assertTrue(os.path.lexists(foreign_link))
+            self.assertEqual((foreign_dir / "notes.txt").read_text(encoding="utf-8"), "user-data")
+
+            rc_fi, payload_fi = install_tool.run_install(REPO_ROOT, mode="copy", dest_root=foreign_link_root)
+            self.assertEqual(rc_fi, 2, msg=payload_fi)
+            self.assertEqual(payload_fi["error"]["code"], "ERR_UNSAFE_PATH")
+            self.assertTrue(os.path.lexists(foreign_link))
+
+            # Clean up foreign link before TemporaryDirectory exits
+            if os.name == "nt":
+                os.rmdir(foreign_link)
+            else:
+                os.unlink(foreign_link)
+
+            # 4. --verify failure restores previous backup on reinstall and removes broken fresh install (#4)
+            rb_root = Path(tmp) / "verify-rollback"
+            rc_init, payload_init = install_tool.run_install(REPO_ROOT, mode="copy", dest_root=rb_root, verify=True)
+            self.assertEqual(rc_init, 0, msg=payload_init)
+            marker = rb_root / "reverse-learn" / "SENTINEL_PRIOR.txt"
+            marker.write_text("prior-working-install", encoding="utf-8")
+
+            with mock.patch.object(
+                install_tool,
+                "_verify_installed",
+                side_effect=install_tool._InstallError(3, "ERR_IO_FAILED", "simulated verify failure"),
+            ):
+                rc_rb, payload_rb = install_tool.run_install(REPO_ROOT, mode="copy", dest_root=rb_root, verify=True)
+            self.assertEqual(rc_rb, 3, msg=payload_rb)
+            self.assertEqual(payload_rb["error"]["code"], "ERR_IO_FAILED")
+            self.assertTrue(marker.is_file(), msg="Prior working install should be restored on --verify failure")
+            self.assertEqual(marker.read_text(encoding="utf-8"), "prior-working-install")
+            leftover_baks = list(rb_root.glob(".reverse-learn.bak-*"))
+            self.assertEqual(leftover_baks, [])
+
+            # Fresh install --verify failure leaves destination absent
+            fresh_root = Path(tmp) / "verify-fresh-fail"
+            with mock.patch.object(
+                install_tool,
+                "_verify_installed",
+                side_effect=install_tool._InstallError(3, "ERR_IO_FAILED", "simulated fresh verify failure"),
+            ):
+                rc_ff, payload_ff = install_tool.run_install(REPO_ROOT, mode="copy", dest_root=fresh_root, verify=True)
+            self.assertEqual(rc_ff, 3, msg=payload_ff)
+            self.assertFalse(os.path.lexists(fresh_root / "reverse-learn"))
+
 
 if __name__ == "__main__":
     unittest.main()

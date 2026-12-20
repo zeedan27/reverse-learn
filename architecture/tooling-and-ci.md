@@ -1,6 +1,6 @@
 # Tooling & CI SOP (`tools/check.py`, `tools/install.py`)
 
-> **Status:** Active (Cycle 1 — Phase 5, Slice 5.1 CI/CD).
+> **Status:** Active (Cycle 1 — Phase 5, Slice 5.3 Pre-Gate 2 Hardening).
 > **Contract Authority:** [schemas.md](./schemas.md) §§1.1–1.2, 2.1–2.2, 2.5, and `REQ-07`.
 
 ## 1. Canonical Quality Gate (`tools/check.py`)
@@ -68,6 +68,7 @@
    - `--lint-only`: skipped (`skipped: true`, `passed: true`).
    - `--fast`: sets `RL_FAST_CHECK=1` in child env. When `tests/` contains `> 1` top-level `test_*.py` modules and zero nested `test_*.py` files under subdirectories, executes each module concurrently via `ThreadPoolExecutor(max_workers=min(4, len(test_files)))` (`[sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", f.name, "-v"]`, `timeout=45` per module) and aggregates pass/fail deterministically in sorted filename order. Falls back to single-process `unittest discover` when `len(test_files) <= 1` or nested test subdirs exist.
    - Full mode (`full`): explicitly pops `RL_FAST_CHECK` from child env. When `tests/` contains `> 1` top-level `test_*.py` modules and zero nested `test_*.py` files under subdirectories, executes non-benchmark modules (`not in BENCHMARK_TEST_MODULES`, currently `{"test_rl_recon.py"}`) concurrently via `ThreadPoolExecutor(max_workers=min(4, len(other_files)))` (`timeout=180` per module), then executes benchmark modules sequentially and completely uncontended (`timeout=180` per module) for accurate 5,000-file latency benchmarking, aggregating results deterministically in sorted filename order. Falls back to single-process `unittest discover` (`timeout=180`) when `len(test_files) <= 1` or nested test subdirs exist.
+   - Zero-test guard (Python `3.10`–`3.11` parity): fails loudly (`passed: false`) if `tests/` contains zero `test_*.py` modules (`modules_run: 0`) or if any `unittest` invocation reports `Ran 0 tests` (preventing silent `exit 0` passes on Python `3.10`–`3.11`).
 
 ### 1.3 Security & Subprocess Boundaries
 - All subprocess calls use `shell=False`, explicit `cwd=repo_root`, bounded timeouts (`7s` `quick_validate.py` in `--fast` mode or `15s` otherwise; `45s` fast test module; `180s` full test suite — deliberate test-runner exception to `rl_tool.py`'s `INV-03` `15s` git-subprocess bound), and UTF-8 decoding with replacement.
@@ -118,9 +119,10 @@
 4. **Uninstall & Reinstall Overwrite Guard:**
    - Absent → `--uninstall` returns `exit 0` (`removed: false, already_absent: true`).
    - Regular file (not directory, not link) → refused (`exit 2`, `ERR_UNSAFE_PATH`).
-   - Directory symlink or NTFS junction (including dangling) → removes **only** the link entry (`os.rmdir` for dir symlink/junction on Windows, `os.unlink` on POSIX / file link, without calling `os.chmod` through links); **never** calls `shutil.rmtree` on a link so source files stay untouched. Regular-directory removal walks top-down via an explicit `os.scandir()` stack checking `os.lstat` before descending and unlinks any nested symlink/reparse point directly (safe on Python 3.10–3.11 as well as 3.12+), clearing read-only bits on Windows `PermissionError` before retrying once.
+   - Directory symlink or NTFS junction: if dangling/broken, safe to uninstall or replace; if live, must resolve to a directory whose `SKILL.md` is a regular non-reparse file declaring `name == "reverse-learn"` (live links to non-directories or foreign directories are refused with `exit 2`, `ERR_UNSAFE_PATH`). On removal, deletes **only** the link entry (`os.rmdir` for dir symlink/junction on Windows, `os.unlink` on POSIX / file link, without calling `os.chmod` through links); **never** calls `shutil.rmtree` on a link so source files stay untouched. Regular-directory removal walks top-down via an explicit `os.scandir()` stack checking `os.lstat` before descending and unlinks any nested symlink/reparse point directly (safe on Python 3.10–3.11 as well as 3.12+), clearing read-only bits on Windows `PermissionError` before retrying once.
    - Regular directory → refused (`exit 2`, `ERR_UNSAFE_PATH`) unless `dest_path / "SKILL.md"` exists as a regular non-reparse file whose frontmatter declares `name == "reverse-learn"`.
 5. **Verification (`--verify`):**
+   - Runs **before** deleting any previous target's backup: if `--verify` fails on a fresh install, removes the broken newly-created target before returning the error; if `--verify` fails on a reinstall, removes the broken newly-created target and restores `backup_path` back to `dest_path` before raising.
    - Confirms `dest_path` resolves to a directory, `dest_path / "SKILL.md"` passes frontmatter validation, `dest_path / "scripts"` and `dest_path / "scripts" / "rl_tool.py"` exist as regular non-reparse entries, and `[sys.executable, "-B", str(rl_tool), "--help"]` (`shell=False`, `cwd=str(dest_path)`, `timeout=15`, `PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`, `PYTHONDONTWRITEBYTECODE=1`) exits `0`.
    - In `--mode copy`, additionally confirms `dest_path / "evals"` is absent and zero `__pycache__` directories exist under `dest_path`.
    - Captured OS/subprocess error snippets are truncated to `<= 4,000` chars and secret-redacted before entering JSON output.
@@ -132,7 +134,7 @@
 ### 3.1 Triggers, Permissions & Supply-Chain Pinning
 - **Triggers:** `push` on `main` and `master`, `pull_request`, and manual `workflow_dispatch`.
 - **Least-Privilege Permissions:** Top-level `permissions: contents: read` (zero write scopes, zero secret access).
-- **Concurrency:** Group by `${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: true` so superseded branch pushes never waste runner minutes.
+- **Concurrency:** Group by `${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: ${{ github.event_name == 'pull_request' }}` so superseded PR pushes cancel cleanly while `main`/`master` branch pushes run to completion.
 - **40-Char Commit SHA Pinning Policy:** Every third-party GitHub Action is pinned to a verified full 40-char commit SHA resolved live via `gh api` (never floating `@v*`, `@main`, or `@latest` tags):
   - `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` (`v7.0.1`)
   - `actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` (`v7.1.0`)
@@ -154,8 +156,8 @@
    - Run `PYTHONPATH=.agents/skills/skill-creator PYTHONUTF8=1 python -m scripts.package_skill skills/reverse-learn .tmp/dist`.
    - Inspect `.tmp/dist/reverse-learn.skill` with `zipfile.ZipFile`, asserting exact `17` runtime entries (including `SKILL.md` and `scripts/rl_tool.py`) with `evals/` and `__pycache__/` excluded, then remove `.tmp/dist`.
 5. **Cross-OS Installer Verification & Rollback Check:**
-   - Run `python tools/install.py --mode copy --dest-root .tmp/ci-install --verify` (`exit 0`).
-   - Run `python tools/install.py --uninstall --dest-root .tmp/ci-install` (`exit 0`), confirm source `skills/reverse-learn/SKILL.md` remains intact, and remove `.tmp/ci-install`.
+   - Run `python tools/install.py --mode link --dest-root .tmp/ci-install-link --verify` twice (verifying idempotent `status == "unchanged"` on the second run across both POSIX and Windows), then `--uninstall` and verify `not os.path.lexists(...)` and intact source `SKILL.md`.
+   - Run `python tools/install.py --mode copy --dest-root .tmp/ci-install-copy --verify` (`exit 0`, `ok: true`, `verified: true`), then `--uninstall` (`removed: true`), confirm source `skills/reverse-learn/SKILL.md` remains intact and `not os.path.lexists(...)`, and clean up `.tmp/ci-install-*`.
 
 ### 3.4 Merge Enforcement
 - Feature-branch pull requests into `main`/`master` must require all 4 matrix legs (`ubuntu-latest`/`windows-latest` × Python `3.10`/`3.13`) to pass green before merge.

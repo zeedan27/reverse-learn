@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
@@ -151,24 +151,67 @@ jobs:
           print(f"PACKAGE_SKILL_OK count={len(names)}")
           PY
 
-      - name: Verify cross-OS copy installer and rollback
+      - name: Verify cross-OS link and copy installer + rollback
         shell: bash
         run: |
-          python tools/install.py --mode copy --dest-root .tmp/ci-install --verify
-          python tools/install.py --uninstall --dest-root .tmp/ci-install
           python - <<'PY'
+          import json
+          import os
           import pathlib
           import shutil
+          import subprocess
           import sys
 
+          def run_install_cmd(*args: str) -> dict:
+              proc = subprocess.run(
+                  [sys.executable, "tools/install.py", *args],
+                  capture_output=True,
+                  text=True,
+                  encoding="utf-8",
+                  errors="replace",
+                  check=False,
+              )
+              if proc.returncode != 0:
+                  sys.exit(f"install.py {args} failed (rc={proc.returncode}): {proc.stdout}\n{proc.stderr}")
+              payload = json.loads(proc.stdout)
+              if not payload.get("ok"):
+                  sys.exit(f"install.py {args} returned ok=false: {payload}")
+              return payload
+
           source_skill = pathlib.Path("skills/reverse-learn/SKILL.md")
-          installed_dir = pathlib.Path(".tmp/ci-install/reverse-learn")
+
+          # 1. Link mode: install, verify idempotency ('unchanged'), and uninstall
+          link_root = pathlib.Path(".tmp/ci-install-link")
+          link_dest = link_root / "reverse-learn"
+          p1 = run_install_cmd("--mode", "link", "--dest-root", str(link_root), "--verify")
+          if not p1["data"].get("verified"):
+              sys.exit(f"Expected verified=true on link install: {p1}")
+          p2 = run_install_cmd("--mode", "link", "--dest-root", str(link_root), "--verify")
+          if p2["data"]["results"][0].get("status") != "unchanged":
+              sys.exit(f"Expected idempotent status='unchanged' on repeat link install: {p2}")
+          u1 = run_install_cmd("--uninstall", "--dest-root", str(link_root))
+          if not u1["data"]["results"][0].get("removed"):
+              sys.exit(f"Expected removed=true on link uninstall: {u1}")
+          if os.path.lexists(link_dest):
+              sys.exit(f"Link target still exists after uninstall: {link_dest}")
+          if link_root.exists():
+              shutil.rmtree(link_root)
+
+          # 2. Copy mode: install + verify, and uninstall
+          copy_root = pathlib.Path(".tmp/ci-install-copy")
+          copy_dest = copy_root / "reverse-learn"
+          c1 = run_install_cmd("--mode", "copy", "--dest-root", str(copy_root), "--verify")
+          if not c1["data"].get("verified"):
+              sys.exit(f"Expected verified=true on copy install: {c1}")
+          u2 = run_install_cmd("--uninstall", "--dest-root", str(copy_root))
+          if not u2["data"]["results"][0].get("removed"):
+              sys.exit(f"Expected removed=true on copy uninstall: {u2}")
+          if os.path.lexists(copy_dest):
+              sys.exit(f"Copy target still exists after uninstall: {copy_dest}")
+          if copy_root.exists():
+              shutil.rmtree(copy_root)
+
           if not source_skill.is_file():
               sys.exit("Source skills/reverse-learn/SKILL.md missing after uninstall")
-          if installed_dir.exists():
-              sys.exit(f"Installed directory still present after uninstall: {installed_dir}")
-          ci_install = pathlib.Path(".tmp/ci-install")
-          if ci_install.exists():
-              shutil.rmtree(ci_install)
           print("INSTALLER_VERIFY_AND_ROLLBACK_OK")
           PY

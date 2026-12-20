@@ -1032,6 +1032,12 @@ def _check_unittest(
         _add_issue(issues, check, "tests", f"Unable to scan tests/ directory: {_truncate_snippet(str(exc))}")
         return {"passed": False, "skipped": False, "fast": fast, "modules_run": 0}
 
+    if not top_level_files and not has_nested_tests:
+        _add_issue(issues, check, "tests", "No test_*.py modules found under tests/.")
+        return {"passed": False, "skipped": False, "fast": fast, "modules_run": 0}
+
+    zero_tests_re = re.compile(r"(?m)^Ran 0 tests\b")
+
     if len(top_level_files) > 1 and not has_nested_tests:
         results: dict[str, tuple[int, str]] = {}
         if fast:
@@ -1067,6 +1073,9 @@ def _check_unittest(
             if rc != 0:
                 failed = True
                 _add_issue(issues, check, f"tests/{tf.name}", f"unittest failed (rc={rc}): {_truncate_snippet(output)}")
+            elif zero_tests_re.search(output):
+                failed = True
+                _add_issue(issues, check, f"tests/{tf.name}", "unittest discovered 0 tests.")
         return {"passed": not failed, "skipped": False, "fast": fast, "modules_run": len(top_level_files)}
 
     _, rc, output = _run_unittest_module(
@@ -1075,11 +1084,15 @@ def _check_unittest(
         child_env,
         SUBPROCESS_TIMEOUT_FAST_MODULE if fast else SUBPROCESS_TIMEOUT_FULL,
     )
+    modules_count = len(top_level_files) if top_level_files else 1
     if rc != 0:
         _add_issue(issues, check, "tests", f"unittest discover failed (rc={rc}): {_truncate_snippet(output)}")
-        return {"passed": False, "skipped": False, "fast": fast, "modules_run": len(top_level_files)}
+        return {"passed": False, "skipped": False, "fast": fast, "modules_run": modules_count}
+    if zero_tests_re.search(output):
+        _add_issue(issues, check, "tests", "unittest discover ran 0 tests.")
+        return {"passed": False, "skipped": False, "fast": fast, "modules_run": modules_count}
 
-    return {"passed": True, "skipped": False, "fast": fast, "modules_run": max(1, len(top_level_files))}
+    return {"passed": True, "skipped": False, "fast": fast, "modules_run": modules_count}
 
 
 def run_checks(repo_root: Path, *, fast: bool = False, lint_only: bool = False) -> tuple[int, dict[str, Any]]:

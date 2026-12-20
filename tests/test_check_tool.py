@@ -556,6 +556,27 @@ class CheckToolTests(unittest.TestCase):
                 self.assertEqual(payload["error"]["code"], "ERR_CHECK_FAILED")
                 self.assertFalse(payload["error"]["details"]["checks"]["unittest"]["passed"])
 
+        with self.subTest(case="empty_tests_dir_fails_with_zero_modules_run"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = _build_valid_repo_fixture(Path(tmp), include_quick_validate=False)
+                (root / "tests" / "test_sample.py").unlink()
+                rc, payload = check_tool.run_checks(root, fast=True, lint_only=False)
+                self.assertEqual(rc, 1, msg=payload)
+                self.assertFalse(payload["error"]["details"]["checks"]["unittest"]["passed"])
+                self.assertEqual(payload["error"]["details"]["checks"]["unittest"]["modules_run"], 0)
+
+        with self.subTest(case="zero_tests_ran_exit_0_still_fails_python310_parity"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = _build_valid_repo_fixture(Path(tmp), include_quick_validate=False)
+                with mock.patch.object(
+                    check_tool,
+                    "_run_unittest_module",
+                    return_value=("test_*.py", 0, "\n----------------------------------------------------------------------\nRan 0 tests in 0.000s\n\nOK\n"),
+                ):
+                    rc, payload = check_tool.run_checks(root, fast=True, lint_only=False)
+                self.assertEqual(rc, 1, msg=payload)
+                self.assertFalse(payload["error"]["details"]["checks"]["unittest"]["passed"])
+
 
 if __name__ == "__main__":
     unittest.main()

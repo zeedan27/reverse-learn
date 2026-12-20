@@ -329,12 +329,11 @@ def _parse_yaml_quoted_double(text: str) -> str:
             rest = text[idx + 1 :]
             if rest and not rest.isspace():
                 stripped = rest.lstrip()
-                if stripped.startswith("#") and rest == stripped:
-                    raise ValueError(f"Missing whitespace before inline comment after quoted string: {rest!r}")
-                raise ValueError(f"Unexpected trailing characters after quoted string: {rest.strip()!r}")
-            trailing = rest.strip()
-            if trailing and not trailing.startswith("#"):
-                raise ValueError(f"Unexpected trailing characters after quoted string: {trailing!r}")
+                if stripped.startswith("#"):
+                    if rest == stripped:
+                        raise ValueError(f"Missing whitespace before inline comment after quoted string: {rest!r}")
+                else:
+                    raise ValueError(f"Unexpected trailing characters after quoted string: {stripped!r}")
             return "".join(out)
         out.append(ch)
         idx += 1
@@ -356,12 +355,11 @@ def _parse_yaml_quoted_single(text: str) -> str:
             rest = text[idx + 1 :]
             if rest and not rest.isspace():
                 stripped = rest.lstrip()
-                if stripped.startswith("#") and rest == stripped:
-                    raise ValueError(f"Missing whitespace before inline comment after quoted string: {rest!r}")
-                raise ValueError(f"Unexpected trailing characters after quoted string: {rest.strip()!r}")
-            trailing = rest.strip()
-            if trailing and not trailing.startswith("#"):
-                raise ValueError(f"Unexpected trailing characters after quoted string: {trailing!r}")
+                if stripped.startswith("#"):
+                    if rest == stripped:
+                        raise ValueError(f"Missing whitespace before inline comment after quoted string: {rest!r}")
+                else:
+                    raise ValueError(f"Unexpected trailing characters after quoted string: {stripped!r}")
             return "".join(out)
         out.append(ch)
         idx += 1
@@ -737,22 +735,14 @@ def _resolve_targets(target: str | None, dest_root: Path | None) -> list[tuple[s
     raise _InstallError(2, "ERR_INVALID_ARGS", f"Unsupported target: {effective_target!r}")
 
 
-def _classify_existing_target(dest_path: Path) -> str:
-    st = _lstat_or_none(dest_path)
-    if st is None:
-        return "absent"
-    if _is_reparse_or_symlink_stat(st):
-        return "dir_link" if _is_dir_link_stat(st) else "file_link"
-    if not stat.S_ISDIR(st.st_mode):
-        raise _InstallError(2, "ERR_UNSAFE_PATH", f"Target path exists and is not a directory or link: {dest_path}")
-
-    skill_md = dest_path / "SKILL.md"
+def _verify_owned_skill_dir(dir_path: Path, display_path: Path) -> None:
+    skill_md = dir_path / "SKILL.md"
     skill_st = _lstat_or_none(skill_md)
     if skill_st is None or _is_reparse_or_symlink_stat(skill_st) or not stat.S_ISREG(skill_st.st_mode):
         raise _InstallError(
             2,
             "ERR_UNSAFE_PATH",
-            f"Refusing to modify directory without a regular SKILL.md: {dest_path}. Move or remove the directory manually, or pass a different --dest-root.",
+            f"Refusing to modify directory without a regular SKILL.md: {display_path}. Move or remove the directory manually, or pass a different --dest-root.",
         )
     try:
         if skill_st.st_size > MAX_SKILL_MD_BYTES:
@@ -766,15 +756,39 @@ def _classify_existing_target(dest_path: Path) -> str:
         raise _InstallError(
             2,
             "ERR_UNSAFE_PATH",
-            f"Refusing to modify directory with invalid SKILL.md ({exc}): {dest_path}. Inspect or remove it manually, or pass a different --dest-root.",
+            f"Refusing to modify directory with invalid SKILL.md ({exc}): {display_path}. Inspect or remove it manually, or pass a different --dest-root.",
         ) from exc
     name = fm.get("name")
     if not isinstance(name, str) or name.strip() != SKILL_NAME:
         raise _InstallError(
             2,
             "ERR_UNSAFE_PATH",
-            f"Refusing to modify directory belonging to another skill ({name!r}): {dest_path}. Choose a different --dest-root or remove the conflicting skill manually.",
+            f"Refusing to modify directory belonging to another skill ({name!r}): {display_path}. Choose a different --dest-root or remove the conflicting skill manually.",
         )
+
+
+def _classify_existing_target(dest_path: Path) -> str:
+    st = _lstat_or_none(dest_path)
+    if st is None:
+        return "absent"
+    if _is_reparse_or_symlink_stat(st):
+        try:
+            resolved = dest_path.resolve(strict=True)
+        except (OSError, RuntimeError):
+            # Dangling/broken link: safe to replace or uninstall.
+            return "dir_link" if (os.name == "nt" and _is_dir_link_stat(st)) else "file_link"
+        if not resolved.is_dir():
+            raise _InstallError(
+                2,
+                "ERR_UNSAFE_PATH",
+                f"Refusing to modify link pointing to a non-directory target: {dest_path}. Move or remove it manually, or pass a different --dest-root.",
+            )
+        _verify_owned_skill_dir(resolved, dest_path)
+        return "dir_link"
+    if not stat.S_ISDIR(st.st_mode):
+        raise _InstallError(2, "ERR_UNSAFE_PATH", f"Target path exists and is not a directory or link: {dest_path}")
+
+    _verify_owned_skill_dir(dest_path, dest_path)
     return "safe_copy_dir"
 
 
@@ -926,7 +940,13 @@ def _cleanup_backup_after_install(backup_path: Path, existing_kind: str, dest_pa
         ) from exc
 
 
-def _install_link(source_resolved: Path, dest_path: Path, existing_kind: str) -> dict[str, Any]:
+def _install_link(
+    source_resolved: Path,
+    dest_path: Path,
+    existing_kind: str,
+    *,
+    verify: bool = False,
+) -> dict[str, Any]:
     try:
         dest_path.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -942,6 +962,8 @@ def _install_link(source_resolved: Path, dest_path: Path, existing_kind: str) ->
         except (OSError, RuntimeError):
             current_target = None
         if current_target == source_resolved:
+            if verify:
+                _verify_installed(dest_path, mode="link")
             return {
                 "path": str(dest_path),
                 "status": "unchanged",
@@ -950,6 +972,15 @@ def _install_link(source_resolved: Path, dest_path: Path, existing_kind: str) ->
 
     if existing_kind == "absent":
         link_type = _create_dir_link(source_resolved, dest_path)
+        if verify:
+            try:
+                _verify_installed(dest_path, mode="link")
+            except Exception:
+                try:
+                    _remove_link_only(dest_path)
+                except (OSError, _InstallError):
+                    pass
+                raise
         return {"path": str(dest_path), "status": "installed", "link_type": link_type}
 
     backup_path = _make_sibling_temp_path(dest_path, "bak")
@@ -963,11 +994,27 @@ def _install_link(source_resolved: Path, dest_path: Path, existing_kind: str) ->
     except Exception as exc:
         _restore_backup(backup_path, dest_path, exc)
 
+    if verify:
+        try:
+            _verify_installed(dest_path, mode="link")
+        except Exception as exc:
+            try:
+                _remove_link_only(dest_path)
+            except (OSError, _InstallError):
+                pass
+            _restore_backup(backup_path, dest_path, exc)
+
     _cleanup_backup_after_install(backup_path, existing_kind, dest_path)
     return {"path": str(dest_path), "status": "reinstalled", "link_type": link_type}
 
 
-def _install_copy(source_resolved: Path, dest_path: Path, existing_kind: str) -> dict[str, Any]:
+def _install_copy(
+    source_resolved: Path,
+    dest_path: Path,
+    existing_kind: str,
+    *,
+    verify: bool = False,
+) -> dict[str, Any]:
     try:
         dest_path.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -984,6 +1031,15 @@ def _install_copy(source_resolved: Path, dest_path: Path, existing_kind: str) ->
                     f"Destination appeared concurrently during install: {dest_path}",
                 )
             os.rename(stage_dir, dest_path)
+            if verify:
+                try:
+                    _verify_installed(dest_path, mode="copy")
+                except Exception:
+                    try:
+                        _safe_rmtree_dir(dest_path)
+                    except (OSError, _InstallError):
+                        pass
+                    raise
             return {"path": str(dest_path), "status": "installed", "link_type": None}
 
         backup_path = _make_sibling_temp_path(dest_path, "bak")
@@ -992,6 +1048,15 @@ def _install_copy(source_resolved: Path, dest_path: Path, existing_kind: str) ->
             os.rename(stage_dir, dest_path)
         except Exception as exc:
             _restore_backup(backup_path, dest_path, exc)
+        if verify:
+            try:
+                _verify_installed(dest_path, mode="copy")
+            except Exception as exc:
+                try:
+                    _safe_rmtree_dir(dest_path)
+                except (OSError, _InstallError):
+                    pass
+                _restore_backup(backup_path, dest_path, exc)
         _cleanup_backup_after_install(backup_path, existing_kind, dest_path)
         return {"path": str(dest_path), "status": "reinstalled", "link_type": None}
     except _InstallError:
@@ -1167,12 +1232,19 @@ def run_install(
         assert source_resolved is not None
         for host_label, dest_path, existing_kind in planned:
             if mode == "link":
-                entry = _install_link(source_resolved, dest_path, existing_kind)
+                entry = (
+                    _install_link(source_resolved, dest_path, existing_kind, verify=True)
+                    if verify
+                    else _install_link(source_resolved, dest_path, existing_kind)
+                )
             else:
-                entry = _install_copy(source_resolved, dest_path, existing_kind)
+                entry = (
+                    _install_copy(source_resolved, dest_path, existing_kind, verify=True)
+                    if verify
+                    else _install_copy(source_resolved, dest_path, existing_kind)
+                )
             entry["target"] = host_label
             if verify:
-                _verify_installed(dest_path, mode=mode)
                 entry["verified"] = True
             results.append(entry)
 
