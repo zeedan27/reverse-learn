@@ -1,6 +1,6 @@
 # Canonical Resource Registry (3-Tier Grounded Policy)
 
-> **Rule:** Never invent or guess deep documentation URLs. Resolve external references strictly in Tier 1 -> Tier 2 -> Tier 3 order, keep resources **100% free** with zero beginner fluff, and attach **at most 1 resource per teaching turn** scoped to `<= 15-20` minutes.
+> **Rule:** Never invent or guess deep documentation URLs—guessed paths go stale or 404 and erode learner trust. Resolve external references strictly in Tier 1 -> Tier 2 -> Tier 3 order, keep resources **100% free** with zero beginner fluff, and attach **at most 1 resource per teaching turn** scoped to `<= 15-20` minutes.
 
 ## Contents
 - [1. 3-Tier Grounded Resource Protocol](#1-3-tier-grounded-resource-protocol)

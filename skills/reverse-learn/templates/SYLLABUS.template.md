@@ -8,7 +8,7 @@
 - **Deadline:** `<YYYY-MM-DD | none (default 5-day plan)>`
 - **Demo Runnable:** `<true | false | untested>` (run command: `<cmd or n/a>`)
 - **Sandbox Mode:** `<ready (git worktree) | static-only fallback (no git commits)>`
-- **Prior Mastered Concepts (`REQ-06`):** `<count>` collapsed into `[Transfer Check]` items
+- **Prior Mastered Concepts:** `<count>` collapsed into `[Transfer Check]` items (from earlier repos)
 
 | Day / Window | Focus | Target Modules | Gate |
 |---|---|---|---|
@@ -39,7 +39,7 @@
 | `M05` | `<Scaling, Trade-Offs & Mock Defense>` | `<All / P1-P5>` | `<concept.slug>` | `<optional>` | `locked` | `-` |
 
 ## 48-Hour Cram Blocks
-> *Used **instead of** Tier 0/1/2 when `mode == "cram"`. Keep all 3 blocks active (no passive reading).*
+> *Used **instead of** Tier 0/1/2 when in `cram` mode. Keep all 3 blocks active (no passive reading).*
 
 | Block | ID | Duration | Active Focus | Deliverable / Gate | Status |
 |---|---|---|---|---|---|

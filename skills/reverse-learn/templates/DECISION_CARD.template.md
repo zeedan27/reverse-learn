@@ -2,14 +2,14 @@
 
 - **Pillar:** `<P1 | P2 | P3 | P4 | P5>`
 - **Type / Severity:** `<Architectural Choice | Security Trap | Reliability Risk>` (`<High | Medium | Low>`)
-- **Concept ID:** `<domain.slug>` *(for `state mastery`)*
+- **Concept ID:** `<domain.slug>` *(spaced-review concept slug)*
 
 ## What the Code Does [C]
 Describe the verified runtime behavior in 2–4 crisp lines. Place `[C]` (or `[V]`) on the **same line, table row, list item, or paragraph** as every citation.
 
-- Trigger / Entry: `<rel_path>:L<start>-L<end>` [C]
-- Core Logic / Boundary: `<rel_path>:L<start>-L<end>` [C]
-- Failure / Edge Path: `<rel_path>:L<start>-L<end>` [C]
+- Trigger / Entry: `<path/to/file.ext>:L<start>-L<end>` [C]
+- Core Logic / Boundary: `<path/to/file.ext>:L<start>-L<end>` [C]
+- Failure / Edge Path: `<path/to/file.ext>:L<start>-L<end>` [C]
 
 ## Main Alternative
 Name the most realistic competing design (1–2 sentences) and state the concrete condition under which that alternative wins over the current implementation.

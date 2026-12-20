@@ -42,7 +42,7 @@ Skip these unless explicitly present in a `CORE` Golden-Path file:
 - Hand-memorizing bundler plugin AST configs or CSS animation keyframes.
 
 ## 4. False Friends Catalog
-Concepts where academic `Java` / `C++` / `Python` intuition breaks at runtime. Track each slug in `rl_tool.py state mastery`:
+Concepts where academic `Java` / `C++` / `Python` intuition breaks at runtime. Track each slug with `python "<skill_dir>/scripts/rl_tool.py" state mastery`:
 
 | Concept Slug | What CS Intuition Expects | What Actually Happens at Runtime |
 |---|---|---|

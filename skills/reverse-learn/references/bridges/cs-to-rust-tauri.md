@@ -38,7 +38,7 @@ Skip these unless explicitly present in a `CORE` Golden-Path file:
 - Authoring custom procedural macro (`proc-macro`) crates.
 
 ## 4. False Friends Catalog
-Concepts where `C` / `C++` / `Java` intuition breaks in Rust and Tauri. Track each slug in `rl_tool.py state mastery`:
+Concepts where `C` / `C++` / `Java` intuition breaks in Rust and Tauri. Track each slug with `python "<skill_dir>/scripts/rl_tool.py" state mastery`:
 
 | Concept Slug | What CS Intuition Expects | What Actually Happens at Runtime / Compile Time |
 |---|---|---|

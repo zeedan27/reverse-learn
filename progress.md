@@ -369,3 +369,30 @@
   - Kept Phase 5 as a high-level placeholder; updated `AGENTS.md` `Current Cycle & Phase`.
 - **Hard Halt Respected:** Zero edits made to `skills/`, `tools/`, `tests/`, `architecture/`, or `README.md`.
 - **Status:** **Stopped at Phase 4 Plan Expansion** awaiting explicit user approval to execute Phase 4 (`Polish`).
+
+---
+
+## Cycle 1 — Phase 4, Slice 4.1: Pedagogy, Skill Writing Style & Learner-Facing Copy Audit (2026-12-20)
+- **Artifacts Updated (`0` code files touched; `17` skill/SOP/template docs + `3` memory/constitution docs):**
+  - `architecture/skill-pedagogy.md` (status updated to Slice 4.1 Polished; preserved `Leitner Spaced Retrieval` bullet; added why-explained copy, clean learner payload, and cross-platform CLI/citation precision guidance).
+  - `skills/reverse-learn/SKILL.md` (`43 / 100` lines, strictly ASCII-only `ord < 128`, UTF-8 no-BOM, LF; frontmatter untouched).
+  - `skills/reverse-learn/references/phases/00`–`06-*.md` (`60–88 / 140` lines each), `references/bridges/*.md` (`59–64 / 250`), `references/workflows/pillars-security-cs-pivots.md` (`57 / 250`), `references/resources/canonical-registry.md` (`71 / 250`), `templates/{SYLLABUS,DECISION_CARD,DEFENSE_SHEET}.template.md` (`50/120`, `28/80`, `66/150`).
+  - `task_plan.md`, `progress.md`, `AGENTS.md`.
+- **Key Polish Improvements:**
+  - Added concise 1-clause *why* explanations to core guardrails (`SKILL.md`, Phases `00`–`06`, `canonical-registry.md`).
+  - Scrubbed all internal S.C.O.P.E. spec IDs (`T-01..07`, `REQ-01..07`, `INV-01..04`, `AUDIT-D*`, `Non-Goal N`) from all `16` Markdown files under `skills/reverse-learn/`.
+  - Standardized quoted `python "<skill_dir>/scripts/rl_tool.py"` commands, qualified nested JSON paths (`data.state.*` vs. top-level `data.*`, `manifests.*`), and unified forward-slash citation placeholders (`<path/to/file.ext>:L<start>-L<end>`).
+  - Cleaned learner-facing templates (`SYLLABUS`, `DECISION_CARD`, `DEFENSE_SHEET`) of internal schema paths/IDs while keeping all `architecture/schemas.md` §4.2 required headings verbatim.
+- **Adversarial Read-Only Review (`Contract Adversarial Reviewer`, 2 Passes — `0` CRITICAL/HIGH, `3` MEDIUM + `3` LOW Closed):**
+  - Fixed inaccurate `verify-cite` backslash claim in `01-golden-paths.md:31` (`rl_tool.py:394` normalizes backslashes).
+  - Qualified nullable `data.profile` fallback (`Java/C/C++/Python`) in `02-language-bridge.md:8,13,36` and `05-teach-and-lab.md:7,29`.
+  - Removed backticks around `[C]` next to the citation placeholder in `05-teach-and-lab.md:27` so `verify-cite --check-tags` never masks it.
+  - Updated env template naming to `.env.example` / `.env.sample` / `.env.template` in `DEFENSE_SHEET.template.md:63` and added plain-English label note in `00-calibrate-and-recon.md:54`.
+  - Left 4 minor bare prose shorthand mentions (`Finding 7`, optional consistency note) unchanged for readability.
+- **Fresh Verification Evidence (Post-Fix):**
+  - `python tools/check.py --lint-only` → `exit 0` (`ok: true`, `18` files, `6` evals, `76` links, `quick_validate: "passed"`, `compileall` clean).
+  - `quick_validate.py` under default Windows encoding and `PYTHONUTF8=1` → `Skill is valid!` (`exit 0` both).
+  - 16-file Markdown hygiene audit → `POST_FIX_MD_CHECKS_PASSED` (`16` `.md` files, `0` spec IDs, `0` CRLF/BOM, `SKILL.md` strictly ASCII, all §4.2 headings & line budgets green).
+  - `python tools/check.py --fast` → `exit 0` (`33s`, `ok: true`, `18` files, `6` evals, `76` links, `quick_validate: "passed"`, `6` test modules).
+- **Status:** Slice 4.1 Complete — Ready for Slice 4.2 (CLI Output, Error Actionability & Headless 5-State Completeness Audit).
+- **Commit:** `docs(skill): polish skill pedagogy clarity and scrub spec jargon` (this commit).
