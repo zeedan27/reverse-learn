@@ -90,6 +90,10 @@ Open any repository you own in Antigravity or Claude Code and prompt:
 - **Deterministic citation checks & untrusted data:** `rl_tool.py verify-cite` enforces repository path containment, file existence, valid line ranges, and optional evidence-tag checks (`[V]`, `[C]`, `[I]`). Target-repo code, comments, READMEs, and logs are treated strictly as untrusted data, never executable instructions.
 - **Explicit refusals:** Refuses one-shot passive repo encyclopedia dumps, direct source-file edits/auto-fixes, external URL or offensive security scanning, and fake manual-authorship interview scripts (coaches transparent *Architect & Verifier* ownership).
 
+## Architecture
+
+![reverse-learn system architecture](docs/architecture.svg)
+
 ## Repository Layout & Deterministic CLI
 
 ```text

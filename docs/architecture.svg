@@ -1,0 +1,199 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" role="img" aria-labelledby="title desc">
+  <title id="title">reverse-learn System Architecture</title>
+  <desc id="desc">Dark-theme architecture diagram showing Host Coding Agents (Google Antigravity and Claude Code), the portable skills/reverse-learn package, the deterministic Python 3.10+ stdlib rl_tool.py CLI engine, isolated global and per-repo state boundaries, and the CI quality gate.</desc>
+
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B0F17"/>
+      <stop offset="100%" stop-color="#0F1624"/>
+    </linearGradient>
+    <linearGradient id="accentRibbon" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6366F1"/>
+      <stop offset="50%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="indigoCard" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#171E33"/>
+      <stop offset="100%" stop-color="#111727"/>
+    </linearGradient>
+    <linearGradient id="cyanCard" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#112233"/>
+      <stop offset="100%" stop-color="#0E1926"/>
+    </linearGradient>
+    <linearGradient id="emeraldCard" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#102522"/>
+      <stop offset="100%" stop-color="#0D1C1B"/>
+    </linearGradient>
+    <marker id="arrowIndigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#818CF8"/>
+    </marker>
+    <marker id="arrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#22D3EE"/>
+    </marker>
+    <marker id="arrowEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34D399"/>
+    </marker>
+    <style>
+      .font-sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+      .title { fill: #F8FAFC; font-size: 24px; font-weight: 700; letter-spacing: -0.4px; }
+      .subtitle { fill: #94A3B8; font-size: 13px; font-weight: 500; }
+      .section-label { font-size: 11px; font-weight: 700; letter-spacing: 1.1px; text-transform: uppercase; }
+      .card-title { fill: #F1F5F9; font-size: 15px; font-weight: 700; }
+      .card-sub { fill: #94A3B8; font-size: 12px; }
+      .item-title { fill: #E2E8F0; font-size: 12.5px; font-weight: 600; }
+      .item-desc { fill: #94A3B8; font-size: 11.5px; }
+      .badge-text { font-size: 10.5px; font-weight: 600; }
+      .arrow-label { fill: #CBD5E1; font-size: 11px; font-weight: 500; }
+    </style>
+  </defs>
+
+  <!-- Base Canvas -->
+  <rect x="0" y="0" width="1200" height="720" rx="14" fill="url(#bgGrad)" stroke="#1E293B" stroke-width="1.5"/>
+  <rect x="0" y="0" width="1200" height="4" rx="2" fill="url(#accentRibbon)"/>
+
+  <!-- Header -->
+  <text x="36" y="46" class="font-sans title">reverse-learn</text>
+  <rect x="200" y="27" width="146" height="24" rx="12" fill="#1E1B4B" stroke="#6366F1" stroke-width="1"/>
+  <text x="273" y="43" text-anchor="middle" class="font-mono badge-text" fill="#A5B4FC">SYSTEM ARCHITECTURE</text>
+  <text x="36" y="68" class="font-sans subtitle">Scripts index &amp; verify  &#183;  Host agent explains &amp; bridges  &#183;  Learner predicts &amp; defends</text>
+
+  <!-- Right Header Badges -->
+  <rect x="854" y="28" width="142" height="24" rx="12" fill="#0F2937" stroke="#22D3EE" stroke-width="1"/>
+  <text x="925" y="44" text-anchor="middle" class="font-mono badge-text" fill="#67E8F9">Python &gt;= 3.10 stdlib</text>
+  <rect x="1008" y="28" width="156" height="24" rx="12" fill="#0F2924" stroke="#34D399" stroke-width="1"/>
+  <text x="1086" y="44" text-anchor="middle" class="font-mono badge-text" fill="#6EE7B7">0 Runtime Dependencies</text>
+
+  <!-- ==================== LAYER 1: HOST CODING AGENTS ==================== -->
+  <rect x="36" y="88" width="1128" height="92" rx="12" fill="#111827" stroke="#334155" stroke-width="1.2"/>
+  <text x="54" y="109" class="font-mono section-label" fill="#94A3B8">LAYER 1 &#183; HOST CODING AGENTS &amp; CROSS-HOST INSTALLER</text>
+
+  <!-- Antigravity Box -->
+  <rect x="54" y="120" width="320" height="48" rx="8" fill="#182235" stroke="#475569" stroke-width="1"/>
+  <text x="70" y="140" class="font-sans item-title">Google Antigravity</text>
+  <text x="70" y="157" class="font-mono item-desc">~/.gemini/config/skills/reverse-learn</text>
+
+  <!-- Claude Code Box -->
+  <rect x="394" y="120" width="320" height="48" rx="8" fill="#182235" stroke="#475569" stroke-width="1"/>
+  <text x="410" y="140" class="font-sans item-title">Claude Code</text>
+  <text x="410" y="157" class="font-mono item-desc">~/.claude/skills/reverse-learn</text>
+
+  <!-- Distribution Box -->
+  <rect x="734" y="120" width="412" height="48" rx="8" fill="#171E33" stroke="#6366F1" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="750" y="140" class="font-sans item-title" fill="#C7D2FE">Distribution &amp; Installer (tools/install.py)</text>
+  <text x="750" y="157" class="font-mono item-desc">symlink / NTFS junction / copy  &#183;  npx skills add  &#183;  .skill zip</text>
+
+  <!-- Down Arrows from Layer 1 -->
+  <line x1="290" y1="180" x2="290" y2="212" stroke="#818CF8" stroke-width="1.8" marker-end="url(#arrowIndigo)"/>
+  <text x="300" y="200" class="font-sans arrow-label">Loads SKILL.md + 1 active phase</text>
+
+  <line x1="870" y1="180" x2="870" y2="212" stroke="#22D3EE" stroke-width="1.8" marker-end="url(#arrowCyan)"/>
+  <text x="880" y="200" class="font-sans arrow-label">Invokes deterministic CLI</text>
+
+  <!-- ==================== LAYER 2 (LEFT): PORTABLE SKILL PACKAGE ==================== -->
+  <rect x="36" y="216" width="548" height="256" rx="12" fill="url(#indigoCard)" stroke="#6366F1" stroke-width="1.4"/>
+  <text x="54" y="238" class="font-mono section-label" fill="#A5B4FC">LAYER 2 &#183; PORTABLE SKILL PACKAGE (skills/reverse-learn/)</text>
+
+  <!-- SKILL.md Router -->
+  <rect x="54" y="250" width="512" height="44" rx="8" fill="#1E2542" stroke="#818CF8" stroke-width="1"/>
+  <text x="70" y="269" class="font-mono item-title" fill="#E0E7FF">SKILL.md</text>
+  <text x="150" y="269" class="font-sans item-desc">Stage router, Dual-Pace selector (standard | cram), safety &amp; refusal boundaries</text>
+  <text x="70" y="285" class="font-mono item-desc" fill="#818CF8">&lt;= 100 lines  &#183;  strictly ASCII UTF-8 no-BOM  &#183;  untrusted-repo data framing</text>
+
+  <!-- 2x2 Grid of Reference Modules -->
+  <rect x="54" y="304" width="250" height="72" rx="8" fill="#131A2D" stroke="#334155" stroke-width="1"/>
+  <text x="68" y="324" class="font-mono item-title" fill="#C7D2FE">references/phases/00&#8211;06</text>
+  <text x="68" y="342" class="font-sans item-desc">00 Calibrate &#8594; 01 Golden Paths &#8594; 02 Bridge</text>
+  <text x="68" y="358" class="font-sans item-desc">03 Audit &#8594; 04 Syllabus &#8594; 05 Lab &#8594; 06 Dojo</text>
+
+  <rect x="316" y="304" width="250" height="72" rx="8" fill="#131A2D" stroke="#334155" stroke-width="1"/>
+  <text x="330" y="324" class="font-mono item-title" fill="#C7D2FE">references/bridges/</text>
+  <text x="330" y="342" class="font-sans item-desc">Java/C/C++/Python &#8594; JS/TS/React/Next</text>
+  <text x="330" y="358" class="font-sans item-desc">FastAPI Async/ORM &#183; Rust/Tauri &#183; False Friends</text>
+
+  <rect x="54" y="386" width="250" height="72" rx="8" fill="#131A2D" stroke="#334155" stroke-width="1"/>
+  <text x="68" y="406" class="font-mono item-title" fill="#C7D2FE">references/workflows/</text>
+  <text x="68" y="424" class="font-sans item-desc">5 Production Pillars &#183; 15 AI-Code Traps</text>
+  <text x="68" y="440" class="font-sans item-desc">3-Layer BD CS Viva Pivot Matrix</text>
+
+  <rect x="316" y="386" width="250" height="72" rx="8" fill="#131A2D" stroke="#334155" stroke-width="1"/>
+  <text x="330" y="406" class="font-mono item-title" fill="#C7D2FE">templates/ &amp; resources/</text>
+  <text x="330" y="424" class="font-sans item-desc">SYLLABUS &#183; DECISION_CARD &#183; DEFENSE_SHEET</text>
+  <text x="330" y="440" class="font-sans item-desc">3-Tier Grounded Docs Registry (0 guessed URLs)</text>
+
+  <!-- Connector between Layer 2 and Layer 3 -->
+  <line x1="584" y1="344" x2="612" y2="344" stroke="#38BDF8" stroke-width="2" marker-end="url(#arrowCyan)"/>
+
+  <!-- ==================== LAYER 3 (RIGHT): DETERMINISTIC CLI ENGINE ==================== -->
+  <rect x="616" y="216" width="548" height="256" rx="12" fill="url(#cyanCard)" stroke="#22D3EE" stroke-width="1.4"/>
+  <text x="634" y="238" class="font-mono section-label" fill="#67E8F9">LAYER 3 &#183; DETERMINISTIC CLI ENGINE (scripts/rl_tool.py)</text>
+
+  <!-- Envelope Banner -->
+  <rect x="634" y="250" width="512" height="36" rx="8" fill="#0C2436" stroke="#0891B2" stroke-width="1"/>
+  <text x="650" y="272" class="font-mono item-desc" fill="#A5F3FC">JSON stdout envelopes  &#183;  Exit 0/1/2/3  &#183;  shell=False (timeout &lt;= 15s)  &#183;  Secret redaction</text>
+
+  <!-- 2x2 Grid of CLI Subcommands -->
+  <rect x="634" y="296" width="250" height="78" rx="8" fill="#0B1926" stroke="#1E3A5F" stroke-width="1"/>
+  <text x="648" y="316" class="font-mono item-title" fill="#67E8F9">recon --repo</text>
+  <text x="648" y="334" class="font-sans item-desc">Scans &lt;=10k files (&lt;=5s), caps recon.json</text>
+  <text x="648" y="350" class="font-sans item-desc">&lt;=24 KB, never opens .env/keys, updates</text>
+  <text x="648" y="366" class="font-mono item-desc">.git/info/exclude</text>
+
+  <rect x="896" y="296" width="250" height="78" rx="8" fill="#0B1926" stroke="#1E3A5F" stroke-width="1"/>
+  <text x="910" y="316" class="font-mono item-title" fill="#67E8F9">verify-cite --target</text>
+  <text x="910" y="334" class="font-sans item-desc">Enforces repo containment, file existence,</text>
+  <text x="910" y="350" class="font-sans item-desc">exact line bounds, [V]/[C]/[I] tags, and</text>
+  <text x="910" y="366" class="font-sans item-desc">iterative RFC 8259 JSON parsing</text>
+
+  <rect x="634" y="384" width="250" height="74" rx="8" fill="#0B1926" stroke="#1E3A5F" stroke-width="1"/>
+  <text x="648" y="404" class="font-mono item-title" fill="#67E8F9">sandbox create|status|reset|rm</text>
+  <text x="648" y="422" class="font-sans item-desc">Detached git worktree + git stash create</text>
+  <text x="648" y="438" class="font-sans item-desc">.git pointer-file guard; parent untouched</text>
+
+  <rect x="896" y="384" width="250" height="74" rx="8" fill="#0B1926" stroke="#1E3A5F" stroke-width="1"/>
+  <text x="910" y="404" class="font-mono item-title" fill="#67E8F9">state init|show|update|mastery</text>
+  <text x="910" y="422" class="font-sans item-desc">Atomic tempfile + os.replace JSON writes</text>
+  <text x="910" y="438" class="font-sans item-desc">Leitner boxes 1&#8211;5 (+1/+3/+7/+14/+30d)</text>
+
+  <!-- Down Arrows to Layer 4 -->
+  <line x1="290" y1="472" x2="290" y2="508" stroke="#34D399" stroke-width="1.8" marker-end="url(#arrowEmerald)"/>
+  <text x="300" y="495" class="font-sans arrow-label">Read-only source + cited study artifacts</text>
+
+  <line x1="870" y1="472" x2="870" y2="508" stroke="#34D399" stroke-width="1.8" marker-end="url(#arrowEmerald)"/>
+  <text x="880" y="495" class="font-sans arrow-label">Atomic JSON persistence &amp; worktree isolation</text>
+
+  <!-- ==================== LAYER 4: ISOLATED STATE & SAFETY BOUNDARIES ==================== -->
+  <!-- Left: Target Portfolio Repo -->
+  <rect x="36" y="512" width="612" height="122" rx="12" fill="url(#emeraldCard)" stroke="#34D399" stroke-width="1.3"/>
+  <text x="54" y="534" class="font-mono section-label" fill="#6EE7B7">TARGET PORTFOLIO REPO (&lt;repo&gt;/) &#183; ZERO-POLLUTION BOUNDARY</text>
+
+  <rect x="54" y="546" width="276" height="72" rx="8" fill="#0B1918" stroke="#1F4A42" stroke-width="1"/>
+  <text x="68" y="566" class="font-sans item-title" fill="#A7F3D0">Parent Working Tree (Read-Only)</text>
+  <text x="68" y="584" class="font-sans item-desc">Source files never edited or auto-fixed</text>
+  <text x="68" y="600" class="font-mono item-desc">git status --porcelain unchanged</text>
+
+  <rect x="342" y="546" width="288" height="72" rx="8" fill="#0B1918" stroke="#1F4A42" stroke-width="1"/>
+  <text x="356" y="566" class="font-mono item-title" fill="#A7F3D0">.reverse-learn/ (Git-Excluded)</text>
+  <text x="356" y="584" class="font-sans item-desc">recon.json &#183; state.json &#183; GOLDEN_PATHS.md</text>
+  <text x="356" y="600" class="font-sans item-desc">cards/ &#183; modules/ &#183; dojo/ &#183; sandbox/ worktree</text>
+
+  <!-- Right: Global Learner State -->
+  <rect x="668" y="512" width="496" height="122" rx="12" fill="#131926" stroke="#475569" stroke-width="1.3"/>
+  <text x="686" y="534" class="font-mono section-label" fill="#CBD5E1">GLOBAL LEARNER STATE (~/.reverse-learn/)</text>
+
+  <rect x="686" y="546" width="220" height="72" rx="8" fill="#0D121D" stroke="#334155" stroke-width="1"/>
+  <text x="700" y="566" class="font-mono item-title">profile.json</text>
+  <text x="700" y="584" class="font-sans item-desc">Known CS languages, target</text>
+  <text x="700" y="600" class="font-sans item-desc">roles &amp; default pace</text>
+
+  <rect x="920" y="546" width="226" height="72" rx="8" fill="#0D121D" stroke="#334155" stroke-width="1"/>
+  <text x="934" y="566" class="font-mono item-title">mastery.json</text>
+  <text x="934" y="584" class="font-sans item-desc">Cross-repo concept ledger</text>
+  <text x="934" y="600" class="font-sans item-desc">Leitner due reviews &amp; misses</text>
+
+  <!-- ==================== FOOTER: QUALITY & CI GATE ==================== -->
+  <rect x="36" y="650" width="1128" height="48" rx="10" fill="#0F172A" stroke="#1E293B" stroke-width="1.2"/>
+  <text x="54" y="679" class="font-mono badge-text" fill="#818CF8">QUALITY &amp; CI GATE</text>
+  <text x="196" y="679" class="font-mono item-desc" fill="#CBD5E1">tools/check.py (frontmatter &#183; budgets &#183; evals &#183; 76 links &#183; compileall &#183; 49 unittests)</text>
+  <text x="816" y="679" class="font-mono item-desc" fill="#67E8F9">GitHub Actions: ubuntu + windows &#215; Py 3.10 &amp; 3.13</text>
+</svg>
