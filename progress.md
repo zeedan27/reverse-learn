@@ -332,3 +332,22 @@
   - `PYTHONPATH=.agents/skills/skill-creator python -m scripts.package_skill skills/reverse-learn .tmp/dist` → `PKG_RC=0 ZIP_EXISTS=True` (17 runtime files included; `evals/evals.json` and `__pycache__/` excluded; `.tmp/dist` removed).
 - **Status:** Slice 3.9 Complete — Ready for **3.10 Pre-Checkpoint Convergence Audit** (fresh read-only chat).
 - **Commit:** `feat(tools): add cross-host tools/install.py installer and safety guards` (this commit).
+
+---
+
+## Cycle 1 — Phase 3, Step 3.10: Pre-Checkpoint Convergence Audit (2026-12-20)
+- **Audit Mode:** Fresh read-only codebase audit (`references/spec-and-convergence.md` §5 & `references/review-and-quality.md` §§1–4) comparing live `skills/`, `tools/`, `tests/`, `architecture/`, and `.agents/` against locked `AGENTS.md`, `findings.md`, `architecture/schemas.md`, `architecture/decisions.md`, and `task_plan.md`.
+- **Verdict:** **`Converged`** (`0` `CRITICAL`, `0` `HIGH`, `0` actionable `MEDIUM` gaps; `missing = 0`, `partial = 0`, `contradicts = 0`, `unrequested = 0`). `task_plan.md` left unchanged per `spec-and-convergence.md` §5.
+- **Checked Counts & Coverage Matrix:**
+  - **Constitution & Guard-the-Bar (`AGENTS.md`):** `86 / 200` lines (`0` YAML frontmatter); `9 / 9` Python modules (`skills/`, `tools/`, `tests/`) verified AST-clean with `0` third-party PyPI imports (`sys.stdlib_module_names` only), `0` `TODO`/`FIXME`/`XXX`/`HACK` markers, `0` `# type: ignore` / `# noqa` / `pragma: no cover` suppressions, `0` UTF-8 BOMs, and `0` bidi/zero-width characters.
+  - **Skill Package & Line Budgets (`schemas.md` §§1.1–1.2):** `18 / 18` required files present as regular non-symlink files within budget (`SKILL.md` `43/100` ASCII-only, Phases `00`–`06` `61–88/140`, Bridges/Workflows/Resources `57–71/250` with `## Contents` TOCs, Templates `28–66`); `0` legacy `MASTER_PLAN.md` banned tokens; all concept slugs match `CONCEPT_KEY_RE` (`<= 80` chars).
+  - **CLI Envelopes, Exit Codes & Schemas (`schemas.md` §§2–5):** `15 / 15` canonical `error.code` values verified via AST scan across `rl_tool.py`, `tools/check.py`, and `tools/install.py` with `0` exit-code mismatches and `0` unapproved codes; `5 / 5` JSON persistence schemas (`profile.json`, `mastery.json`, `state.json`, `recon.json`, `question-bank.json`), `6 / 6` Section 4.2 artifact heading contracts, `7 / 7` Behavioral Requirements (`REQ-01..07`), and `4 / 4` System Invariants (`INV-01..04`) verified. *(Note: `tools/check.py`'s `45s`/`180s` test-runner subprocess timeout is an explicit SOP-documented test-harness bound in `architecture/tooling-and-ci.md` §1.3 while all runtime/git/installer subprocesses obey `INV-03` `<= 15s`.)*
+  - **Functional Spec, Layers & Threats (`findings.md`):** `6 / 6` core capabilities, `5 / 5` Non-Goals / Policy Refusals, `12 / 12` Layer Decision Table entries (with `.github/workflows/ci.yml` and global **Co-Pilot Live Verification** cleanly isolated as Phase 5 targets per `task_plan.md` §3.0), `7 / 7` threat mitigations (`T-01..07`), and `6 / 6` baseline + refusal evals (`evals/evals.json`).
+  - **Architecture SOPs & ADRs (`architecture/`):** `3 / 3` active SOPs (`cli-engine.md`, `skill-pedagogy.md`, `tooling-and-ci.md`) and `3 / 3` ADRs (`ADR-001..003`) match live implementation.
+- **Fresh Terminal Verification Evidence:**
+  - `python tools/check.py` (full mode, `1m25s`) → `exit 0` (`ok: true`, `quick_validate: "passed"`, `files_checked: 18`, `eval_count: 6`, `links_checked: 76`, `compileall: ["skills", "tools", "tests"]`, `unittest: 44/44` test cases across `6` modules incl. uncontended 5,000-file `<= 5.0 s` latency benchmark).
+  - `PYTHONPATH=.agents/skills/skill-creator python -m scripts.package_skill skills/reverse-learn .tmp/dist` → `exit 0` (`reverse-learn.skill` created with `17` runtime entries; `evals/` and `__pycache__/` excluded; `.tmp/dist` cleaned up).
+- **Non-Blocking Backlog & Phase 4/5 Notes:**
+  - Parked `B-04` (optional `rl_tool.py state profile` CLI subcommand for Cycle 2) and `B-05` (`tools/` frontmatter helper deduplication if `tools/` grows) in `findings.md` (`## 5. Backlog (Future Cycles)`).
+  - Noted pre-publish Phase 4/5 doc hygiene check: review machine-local path strings in `findings.md:5-9`, `progress.md:5`, and `MASTER_PLAN.md` before pushing to a public remote in Phase 5.
+- **Status:** Phase 3 Complete & **`Converged`** — **STOPPED at Phase 3 Checkpoint** awaiting explicit user sign-off before reading Phase 4 skills and expanding Phase 4 (`Polish`).
