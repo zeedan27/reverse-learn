@@ -351,3 +351,21 @@
   - Parked `B-04` (optional `rl_tool.py state profile` CLI subcommand for Cycle 2) and `B-05` (`tools/` frontmatter helper deduplication if `tools/` grows) in `findings.md` (`## 5. Backlog (Future Cycles)`).
   - Noted pre-publish Phase 4/5 doc hygiene check: review machine-local path strings in `findings.md:5-9`, `progress.md:5`, and `MASTER_PLAN.md` before pushing to a public remote in Phase 5.
 - **Status:** Phase 3 Complete & **`Converged`** — **STOPPED at Phase 3 Checkpoint** awaiting explicit user sign-off before reading Phase 4 skills and expanding Phase 4 (`Polish`).
+
+---
+
+## Cycle 1 — Phase 4 Plan Expansion (2026-12-20)
+- **Phase 3 Sign-Off:** User accepted Phase 3 Complete & Converged and requested Phase 4 (`Polish`) Plan Expansion *(Stop)*.
+- **Required Phase 4 Skills & References Read in Full Before Planning:**
+  - `scope/SKILL.md`, `.agents/skills/skill-creator/SKILL.md` (+ `references/schemas.md`), `verification-before-completion/SKILL.md`, `requesting-code-review/SKILL.md`, `references/review-and-quality.md`, and `references/ai-and-agents.md`.
+  - Confirmed UI-only Phase 4 skills (`impeccable`, `design-taste-frontend`, `web-design-guidelines`, `vercel-react-best-practices`, `/browser`) are `N/A` (Layer 1 Frontend `Deferred`, Subphase 1B `N/A`, headless CLI + Agent Skill).
+- **Plan Updates:**
+  - Checked off Step `3.10` in `task_plan.md` (linking commit `0fc82d0`) and expanded **Phase 4: Polish** into `4.1`–`4.5`:
+    - `4.1`: Skill writing style (*why*-explained clarity), learner-facing copy/template spec-jargon scrub, cross-platform command/path precision, and line-budget headroom audit.
+    - `4.2`: CLI envelope/error actionability and headless 5-state completeness audit (`Empty/Uninitialized`, `In-Progress/Resume`, `Success`, `Partial Error/Truncation`, `Fatal/Security Error`) with zero unapproved schema drift.
+    - `4.3`: Headless finish gate (`skill-creator`): 20-query trigger evaluation audit (`10` should-trigger / `10` near-miss should-not-trigger) on `SKILL.md` `description` + isolated `.tmp/polish/` end-to-end CLI/eval dry-run and fresh read-only grader pass against `evals/evals.json`.
+    - `4.4`: Concise public root `README.md` (discoverability) + pre-publish machine-local path scrub across tracked docs (`findings.md`, `progress.md`, `MASTER_PLAN.md`, etc.).
+    - `4.5`: Full fresh canonical verification (`tools/check.py`, `--fast`, `compileall`, `package_skill.py`), fresh read-only adversarial review, named-file commit, and **Phase 4 Checkpoint (Hard Stop)**.
+  - Kept Phase 5 as a high-level placeholder; updated `AGENTS.md` `Current Cycle & Phase`.
+- **Hard Halt Respected:** Zero edits made to `skills/`, `tools/`, `tests/`, `architecture/`, or `README.md`.
+- **Status:** **Stopped at Phase 4 Plan Expansion** awaiting explicit user approval to execute Phase 4 (`Polish`).

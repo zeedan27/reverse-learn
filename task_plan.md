@@ -65,7 +65,7 @@
   - Inspect `git status` and `git diff --staged` (confirming zero secrets, zero leaked home paths, and zero code in `skills/` or `tools/`), stage **named Phase 0–2 docs/config files only** (never `git add .`), and create a clean baseline Conventional Commit so Phase 3 starts from a valid `HEAD`.
   - Log all handshake evidence in `progress.md`, update `AGENTS.md` `Current Cycle & Phase`, and **STOP at Phase 2 Checkpoint** awaiting explicit user sign-off before reading Phase 3 skills and expanding Phase 3.
 
-## Phase 3: Organization — 3-Layer Build (In Progress — Slices 3.1–3.9 Complete, Ready for 3.10 Convergence Audit)
+## Phase 3: Organization — 3-Layer Build (Complete & Converged)
 > **Loaded Skills & References Before Planning:** `scope/SKILL.md`, `references/stack-matrix.md`, `references/spec-and-convergence.md`, `references/review-and-quality.md`, `references/caching-and-scaling.md`, `references/ai-and-agents.md`, `references/skills-and-safety.md`, `test-driven-development/SKILL.md` (+ `writing-good-tests.md`), `requesting-code-review/SKILL.md` (+ `code-reviewer.md`), `verification-before-completion/SKILL.md`, `systematic-debugging/SKILL.md`, and `.agents/skills/skill-creator/SKILL.md` (+ `references/schemas.md`, `scripts/quick_validate.py`, `scripts/package_skill.py`).
 > *(Stack-conditional `supabase`, `stripe-best-practices`, Layer 6/9/10, and Layer 1 UI skills are `N/A` per `findings.md`. Conditional `subagent-driven-development` is omitted for this T1 sequential `1–2`-slice batch build so active skill count stays at `6` and `rl_tool.py` / `task_plan.md` edits never collide.)*
 > **Execution Guardrails:** Update governing `architecture/` SOP *before* code; strict TDD (`write failing test -> verify fail -> implement -> verify pass -> refactor -> Guard-the-Bar & fresh read-only adversarial review -> flush task_plan.md/progress.md -> named-file commit`); `<= 2` code files per slice (`<= 5` ceiling); pause at **Slice-Batch Checkpoints** every `1–2` slices; zero mutations to real `~/.reverse-learn/`, `~/.gemini/`, or `~/.claude/` during tests.
@@ -220,14 +220,52 @@
 
 ---
 
-### 3.10 Pre-Checkpoint Convergence Audit (Append-Only — Before Phase 3 Checkpoint)
-- [ ] Run read-only **Convergence Audit** (`references/spec-and-convergence.md`, Section 5) comparing live codebase (`skills/`, `tools/`, `tests/`, `architecture/`) against `AGENTS.md`, `findings.md`, `architecture/schemas.md`, `architecture/decisions.md`, and `task_plan.md` (`missing` / `partial` / `contradicts` / `unrequested`).
-- [ ] Park any out-of-scope enhancements or low-severity future debt in `findings.md` (`## Backlog (Future Cycles)`).
-- [ ] If gaps exist, append `### Phase 3 Convergence Slices` to `task_plan.md`, complete via Vertical Slice Workflow, and run targeted convergence re-check.
-- [ ] Once `Converged`, log checked counts in `progress.md`, update `AGENTS.md`, and **STOP at Phase 3 Checkpoint** awaiting explicit user sign-off before reading Phase 4 skills.
+### 3.10 Pre-Checkpoint Convergence Audit (Append-Only — Complete, `0fc82d0`)
+- [x] Run read-only **Convergence Audit** (`references/spec-and-convergence.md`, Section 5) comparing live codebase (`skills/`, `tools/`, `tests/`, `architecture/`) against `AGENTS.md`, `findings.md`, `architecture/schemas.md`, `architecture/decisions.md`, and `task_plan.md` (`missing` / `partial` / `contradicts` / `unrequested`) → `0` gaps (`Converged`).
+- [x] Park any out-of-scope enhancements or low-severity future debt in `findings.md` (`## Backlog (Future Cycles)`) → parked `B-04`, `B-05`.
+- [x] If gaps exist, append `### Phase 3 Convergence Slices` to `task_plan.md`, complete via Vertical Slice Workflow, and run targeted convergence re-check → `N/A` (`0` gaps found).
+- [x] Once `Converged`, log checked counts in `progress.md`, update `AGENTS.md`, and **STOP at Phase 3 Checkpoint** awaiting explicit user sign-off before reading Phase 4 skills.
 
-## Phase 4: Polish (Macro Placeholder — Expand After Phase 3)
-- [ ] Audit pedagogy clarity, token/line budgets, prompt-trigger evaluation queries (`evals/evals.json`), error message actionability, and cross-platform Windows/POSIX path formatting across all Markdown references and CLI outputs.
+## Phase 4: Polish (Refinement, Pedagogy, Evals & Quality) — Plan Expanded
+> **Loaded Skills & References Before Planning:** `scope/SKILL.md`, `.agents/skills/skill-creator/SKILL.md` (+ `references/schemas.md`), `verification-before-completion/SKILL.md`, `requesting-code-review/SKILL.md`, `references/review-and-quality.md`, and `references/ai-and-agents.md`.
+> **Headless UI-Skill Posture (`N/A`):** Layer 1 Frontend is `Deferred` and Subphase 1B was `N/A` (zero GUI/React/Next/web surfaces). UI-only Phase 4 skills (`impeccable`, `design-taste-frontend`, `web-design-guidelines`, `vercel-react-best-practices`, `/browser`) are explicitly `N/A`; their headless equivalents are `skill-creator` (writing clarity, progressive disclosure, description trigger optimization, eval grading & packaging), CLI payload/error copy polish, and headless 5-state completeness.
+> **Hard Boundaries:** Preserve locked `architecture/schemas.md` schemas, exit codes (`0`–`3`), and `error.code` values (stop & ask if any contract change is discovered); obey Scope Gate (`<= 5` code files per polish edit); zero mutations to real `~/.reverse-learn/`, `~/.gemini/`, or `~/.claude/`; run all eval/trigger scratch fixtures strictly inside `.tmp/polish/` and delete `.tmp/polish/` before committing.
+
+- [ ] **4.1 Pedagogy, Skill Writing Style & Learner-Facing Copy Audit (`skill-creator` + `scope/SKILL.md` §4.2):**
+  - Audit `skills/reverse-learn/SKILL.md`, Phases `00`–`06`, the 3 bridges, `pillars-security-cs-pivots.md`, `canonical-registry.md`, and the 3 templates (`SYLLABUS.template.md`, `DECISION_CARD.template.md`, `DEFENSE_SHEET.template.md`) for:
+    - **Why-explained clarity over rote imperatives (`skill-creator` Writing Style):** tighten heavy-handed rules where a 1-clause *why* improves model judgment (e.g., why citations prevent interview bluffing, why Predict-Before-Reveal beats passive reading, why `.git/info/exclude` preserves clean portfolio diffs).
+    - **Zero internal spec-ID leakage in learner-facing payloads (`scope/SKILL.md` §4.2):** verify templates (`SYLLABUS`, `DECISION_CARD`, `DEFENSE_SHEET`) and learner-facing outputs (5-line resume dashboard, 8-line Repo Anatomy Snapshot, "Say It Like a Hired Junior Engineer" answers) read cleanly for a CS graduate without raw internal spec codes (`T-01`, `REQ-04`, `INV-01`, `AUDIT-D01`).
+    - **Cross-platform path & command precision:** verify every CLI snippet uses quoted `"<skill_dir>/scripts/rl_tool.py"`, consistent forward-slash citation examples, unambiguous `data.state.*` vs. top-level `data.*` JSON paths, and zero broken relative Markdown links.
+    - **Hard budget compliance:** confirm every file retains comfortable headroom inside `architecture/schemas.md` §1.1 line caps (`SKILL.md <= 100` strictly ASCII-only UTF-8 no-BOM, phases `<= 140`, bridges/workflows/resources `<= 250` with TOCs, templates within caps).
+- [ ] **4.2 CLI Output, Error Actionability & Headless 5-State Completeness Audit (`scope/SKILL.md` §§4.2, 4.5):**
+  - Audit all outward-facing CLI JSON envelopes, `--help` descriptions, and error messages across `skills/reverse-learn/scripts/rl_tool.py`, `tools/check.py`, and `tools/install.py`:
+    - Ensure every `error.message` states *what failed* and *the concrete next command/remediation* (zero raw tracebacks, zero unredacted secrets, consistent forward-slash relative paths in citations and reports, clean Windows/POSIX path display).
+  - Verify headless **5-State Completeness** across CLI + Phase runbooks (fixing any silent gap with seam-first TDD regression tests):
+    1. *Empty / Uninitialized:* `state show` (`initialized: false`), 0-file / non-git / unborn-`HEAD` repo (`recon` succeeds; `sandbox` fails cleanly with zero mutations; Phases `00` & `05` route cleanly to static code-trace fallback).
+    2. *In-Progress / Resume:* `state show` (`initialized: true`) surfacing active module, `due_reviews`, and `prior_mastered_concepts` (`REQ-06`).
+    3. *Success:* Clean `recon`, `verify-cite`, `sandbox create -> status -> reset -> remove`, `state` lifecycle, `tools/check.py`, and `tools/install.py --verify`.
+    4. *Partial Error / Boundary Truncation:* `recon.json` `truncated: true` (`<= 24,576` bytes), `verify-cite` partial broken citations list (`details.broken[]` with artifact/line/reason/detail), `sandbox` `ERR_GIT_TIMEOUT` recovery guidance (`sandbox status` before retry), and `--target all` partial install reporting (`completed_results`).
+    5. *Fatal / Security Error:* `ERR_CORRUPT_STATE`, `ERR_PATH_OUTSIDE_REPO`, `ERR_UNSAFE_PATH`, `ERR_SANDBOX_INVALID`, `ERR_REPO_NOT_FOUND` — fail closed with zero corruption or secret leakage.
+  - If any CLI message or SOP wording is updated, update the governing `architecture/` SOP first (`cli-engine.md` / `tooling-and-ci.md` / `skill-pedagogy.md`) and verify all existing tests pass without weakening assertions (**Guard the Bar**).
+- [ ] **4.3 Trigger-Accuracy & Behavioral Evaluation Finish Gate (`skill-creator` Real Finish Gate):**
+  - **20-Query Trigger Evaluation Audit (`skill-creator` §Description Optimization):**
+    - Author 20 realistic trigger queries in `.tmp/polish/trigger-eval.json` (`10` `should_trigger: true` spanning formal/casual phrasing, 48-hour cram, CS-to-stack bridging, Break & Fix labs, resume/cross-repo transfer, and BD interview defense + `10` tricky near-miss `should_trigger: false` covering feature implementation, direct `src/` bugfixes, team onboarding wikis, external URL security scans, fake authorship scripts, and generic algorithm tutoring without a repo).
+    - Run a **fresh read-only blind trigger-grading pass** (or `skill-creator/scripts/run_loop.py` if `claude` CLI is available) evaluating `SKILL.md`'s `description` against all 20 queries; tighten `SKILL.md` `description` if any under-trigger or false-trigger risk appears while preserving `50..1024` chars, zero `<`/`>` (`REQ-07`), and strictly ASCII-only bytes.
+  - **Behavioral Eval & End-to-End Dry-Run (`skills/reverse-learn/evals/evals.json`):**
+    - Audit all 6 evals in `evals/evals.json` for realistic user phrasing, non-circular verifiable `expectations`, and coverage of `standard`, `cram`, resume/cross-repo transfer, dirty-tree Break & Fix lab, and adversarial refusals (`Non-Goals 1–4`, `T-02`, `T-06`).
+    - Execute an isolated end-to-end dry-run inside `.tmp/polish/eval-repo/` (synthetic mini Next.js/Python git repo + isolated `--home-dir .tmp/polish/home/`) exercising the real CLI workflow (`state show` → `state init` → `recon` → cited artifacts → `verify-cite --require-citations --check-tags` → dirty-tree `sandbox create/status/reset/remove` → `state mastery` → Repo B `state show` cross-repo transfer) and dispatch a fresh read-only grader subagent (`skill-creator/agents/grader.md` schema) to audit skill instructions + sample outputs against `evals/evals.json` expectations.
+    - Clean up `.tmp/polish/` completely after logging concise results in `progress.md`.
+- [ ] **4.4 Public Discoverability (`README.md`) & Pre-Publish Local-Path Hygiene (`scope/SKILL.md` §4.7):**
+  - Author a concise, user-facing root `README.md` covering what `reverse-learn` does, Dual-Pace modes (`standard` vs. `cram`), installation (`npx skills add`, `python tools/install.py`, `.skill` archive), safety boundaries (read-only parent repo, `.env` non-read, isolated `git worktree` sandbox), and local verification (`python tools/check.py`) — keeping public copy clean and free of internal S.C.O.P.E. governance jargon.
+  - **Pre-Publish Machine-Local Path Scrub (from Step 3.10 Audit Note):** Scan all tracked files (`findings.md`, `progress.md`, `MASTER_PLAN.md`, `architecture/`, `skills/`, `tools/`, `tests/`, `README.md`) for workstation-specific absolute paths (`C:\Users\...`, `d:\Projects\...`) and replace them with portable repo-relative or `~/.gemini/...` paths so zero personal paths leak before Phase 5 public remote push.
+- [ ] **4.5 Fresh Verification, Adversarial Polish Review & Phase 4 Checkpoint (Hard Stop):**
+  - Run full canonical verification fresh after final edits:
+    - `python tools/check.py` (full mode, uncontended 5,000-file latency check included) → `exit 0`.
+    - `python tools/check.py --fast` → `exit 0`.
+    - `python -m compileall -q skills/ tools/ tests/` → `exit 0`.
+    - `PYTHONPATH=.agents/skills/skill-creator python -m scripts.package_skill skills/reverse-learn .tmp/dist` → `exit 0` (`17` runtime files; `evals/` & `__pycache__/` excluded; delete `.tmp/dist`).
+  - Dispatch a **fresh read-only adversarial reviewer** (`requesting-code-review` + `references/review-and-quality.md`) on the Phase 4 diff to verify Guard-the-Bar compliance, zero schema drift, zero leaked local paths/secrets, and zero regressions.
+  - Flush `task_plan.md` (`[x]`), record concise audit & verification proof in `progress.md`, update `AGENTS.md` `Current Cycle & Phase`, stage **named Phase 4 files only** (`git diff --staged` inspected), create a clean Conventional Commit, and **STOP at Phase 4 Checkpoint** awaiting explicit user sign-off before reading Phase 5 skills and planning Phase 5.
 
 ## Phase 5: Execution & Handoff (Macro Placeholder — Expand After Phase 4)
 - [ ] Configure pinned GitHub Actions CI (`.github/workflows/ci.yml`), package `.skill` bundle, execute Gate 2 verification + live end-to-end negative-path failure proof + **Co-Pilot Live Verification** (global skill install & live portfolio-repo smoke test), and finalize `architecture/maintenance.md`.
