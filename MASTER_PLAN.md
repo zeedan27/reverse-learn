@@ -83,7 +83,7 @@ Panels consistently run a **3-Layer Drill-Down** on your CV projects:
 
 ## 4. Packaging & Directory Architecture
 
-### 4.1 Skill Repository Layout (`d:\Projects\reverse-learning-skill`)
+### 4.1 Skill Repository Layout (`<repo-root>`)
 
 ```text
 reverse-learning-skill/
@@ -146,7 +146,7 @@ reverse-learning-skill/
 * **Claude Code:**
   * Global discovery path: `~/.claude/skills/reverse-learn/`
   * Project discovery path (optional): `<repo>/.claude/skills/reverse-learn/`
-* `install.py` auto-detects installed agent directories on Windows (`%USERPROFILE%`), macOS, and Linux, installs globally (supporting `--link` directory junctions on Windows / symlinks on POSIX so edits in `d:\Projects\reverse-learning-skill\reverse-learn` reflect live without re-copying!), and verifies `SKILL.md` frontmatter constraints (`name` $\le 64$ chars, `description` $\le 1024$ chars).
+* `install.py` auto-detects installed agent directories on Windows (`%USERPROFILE%`), macOS, and Linux, installs globally (supporting `--link` directory junctions on Windows / symlinks on POSIX so edits in `<repo-root>/reverse-learn` reflect live without re-copying!), and verifies `SKILL.md` frontmatter constraints (`name` $\le 64$ chars, `description` $\le 1024$ chars).
 
 ---
 

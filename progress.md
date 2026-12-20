@@ -2,7 +2,7 @@
 
 ## Cycle 1 — Phase 0: Initialization (2026-12-19)
 - **Git & Hygiene:**
-  - Ran `git init` in `d:\Projects\reverse-learning-skill` (clean new repo initialized).
+  - Ran `git init` in the repository root (clean new repo initialized).
   - Created `.gitignore` (excludes `.env`, `.env.*` except `.env.example`, `.tmp/`, `node_modules/`, `.worktrees/`, `__pycache__/`, `*.pyc`, `.pytest_cache/`, `.reverse-learn/`).
   - Created `.env.example` (notes zero runtime API keys required for v1).
 - **External Skill Install & Static Vetting:**
@@ -455,4 +455,27 @@
   - Pre-review-fix standalone full fast suite: `python tools/check.py --fast` → `exit 0` (`41s`, `ok: true`, `18` files, `6` evals, `76` links, `quick_validate: "passed"`, `7` concurrent modules); `package_skill.py` → `exit 0` (`ZIP_COUNT=17`, `HAS_EVALS=False`, `HAS_PYCACHE=False`, `.tmp/dist` deleted); `compileall` → `exit 0`; `quick_validate.py` default Windows & `PYTHONUTF8=1` → `Skill is valid!` (`exit 0` both).
   - Post-review-fix verification (Markdown/JSON edits only): `python tools/check.py --lint-only` → `exit 0` (`ok: true`, `18` files, `6` evals, `76` links, `quick_validate: "passed"`, `compileall` clean); `quick_validate.py` → `Skill is valid!` (`exit 0`); zero BOM/CRLF and line budgets intact (`04: 71/140`, `05: 71/140`, `06: 88/140`, `SKILL.md: 44/100`).
 - **Status:** Slice 4.3 Complete — Ready for Slice 4.4 (`README.md` & Pre-Publish Local-Path Hygiene).
-- **Commit:** `polish(skill): pass trigger accuracy and behavioral eval finish gate` (this commit).
+- **Commit:** `polish(skill): pass trigger accuracy and behavioral eval finish gate` (`a1e8f04`).
+
+---
+
+## Cycle 1 — Phase 4, Slice 4.4: Public Discoverability (`README.md`) & Pre-Publish Local-Path Hygiene (2026-12-20)
+- **Artifacts Created/Updated (`0` code, skill, test, schema, or SOP files touched):**
+  - `README.md` (new, `139` lines, UTF-8 no-BOM, LF, `0` bidi/zero-width chars, `0` governance jargon, `1/1` relative link resolves). Covers overview, Dual-Pace modes (`standard` vs. `cram`), 7-stage progression & state layout, all 3 install methods (`npx skills`, `tools/install.py`, `.skill` archive), quick-start prompts, safety & scope boundaries, repository layout & `rl_tool.py` CLI reference, and local verification commands.
+  - `findings.md` (lines `5`–`9`: replaced workstation absolute paths with `~/.gemini/config/skills/...`).
+  - `progress.md` (line `5`: replaced workstation repo path with `the repository root`).
+  - `MASTER_PLAN.md` (lines `86`, `149`: replaced workstation repo path with `<repo-root>`).
+  - `task_plan.md`, `AGENTS.md`.
+- **Pre-Publish Local-Path Scrub Summary:**
+  - Across all `62` files (`61` git-tracked + `README.md`): `user_hits=0`, `repo_abs_hits=0`, `home_abs_hits=0`. Only benign literals remain (`tools/install.py:782` system fallback, generic placeholder prose in `task_plan.md:260`, and synthetic test/URI validation literals).
+- **Adversarial Read-Only Review (`Slice 4.4 Adversarial Reviewer`):**
+  - `0` `CRITICAL`, `0` `HIGH`, `1` `MEDIUM` (qualify JSON envelope claim for `--help`, `package_skill`, and `install.py` exit codes `0`/`2`/`3`), `3` `LOW` (clarify `--copy-env` byte copy nuance, list full copy/package exclusions, clarify symlink-first with Windows NTFS junction fallback and `sandbox create` optional flags). **All 4 closed in `README.md`.**
+- **Fresh Verification Evidence:**
+  - Inline hygiene audit across `62` files (`git ls-files` + `README.md`): `HYGIENE_AUDIT_PASSED` (`user_hits=0 repo_abs_hits=0 home_abs_hits=0 readme_lines=139 has_bom=False has_crlf=False bidi_hits=0 jargon_hits=[] checked_links=1 broken_links=[]`).
+  - `python tools/check.py --lint-only` → `exit 0` (`ok: true`, `quick_validate: "passed"`, `files_checked: 18`, `eval_count: 6`, `links_checked: 76`, `compileall` clean).
+  - `python -m unittest tests/test_rl_sandbox.py -v` (standalone) → `Ran 7 tests in 60.536s — OK` (`exit 0`).
+  - `python tools/check.py` (full sequential, standalone) → `FULL_CHECK_RC=0 ELAPSED=118.69s` (`ok: true`, `quick_validate: "passed"`, `files_checked: 18`, `eval_count: 6`, `links_checked: 76`, `compileall` clean, `modules_run: 7` incl. uncontended 5,000-file latency benchmark).
+- **Note for Slice 4.5 (`--fast` Timing Observation):**
+  - `python tools/check.py --fast` failed twice on `tests/test_rl_sandbox.py` timing out after its `45s` per-module cap (`60.536s` standalone on Windows NTFS/git). Left untouched in doc-only Slice 4.4; address in Slice 4.5 (e.g., splitting `test_rl_sandbox.py` into two fast modules without weakening any assertions or timeouts).
+- **Status:** Slice 4.4 Complete — Ready for Slice 4.5 (Fresh Verification, Adversarial Polish Review & Phase 4 Checkpoint).
+- **Commit:** `docs: add user-facing README and scrub workstation-local paths` (this commit).

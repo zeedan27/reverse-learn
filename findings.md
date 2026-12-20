@@ -2,11 +2,11 @@
 
 ## 1. Verified Tooling & Capability Inventory
 - **Universal Core Skills (loaded globally):**
-  - `scope` (`C:\Users\Zeedan\.gemini\config\skills\scope\SKILL.md`)
-  - `verification-before-completion` (`C:\Users\Zeedan\.gemini\config\skills\verification-before-completion\SKILL.md`)
-  - `systematic-debugging` (`C:\Users\Zeedan\.gemini\config\skills\systematic-debugging\SKILL.md`)
-  - `test-driven-development` (`C:\Users\Zeedan\.gemini\config\skills\test-driven-development\SKILL.md`)
-  - `requesting-code-review` (`C:\Users\Zeedan\.gemini\config\skills\requesting-code-review\SKILL.md`)
+  - `scope` (`~/.gemini/config/skills/scope/SKILL.md`)
+  - `verification-before-completion` (`~/.gemini/config/skills/verification-before-completion/SKILL.md`)
+  - `systematic-debugging` (`~/.gemini/config/skills/systematic-debugging/SKILL.md`)
+  - `test-driven-development` (`~/.gemini/config/skills/test-driven-development/SKILL.md`)
+  - `requesting-code-review` (`~/.gemini/config/skills/requesting-code-review/SKILL.md`)
 - **Project-Specific Skill (installed & vetted in Phase 0):**
   - `skill-creator` (`anthropics/skills@skill-creator`, pinned commit `c82f95bc9d46711013adb11f692bcd915f559ce0` in `skills-lock.json`) — local path `.agents/skills/skill-creator/SKILL.md` (`485` lines, static Section 6 scan clean; `ADR-001`).
 - **Build-Time / Host-Session MCP Servers:**
