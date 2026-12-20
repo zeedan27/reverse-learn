@@ -207,3 +207,27 @@
   - `python skills/reverse-learn/scripts/rl_tool.py state --help` → `exit 0`.
 - **Status:** Slice 3.4 Complete — **STOPPED at Slice-Batch Checkpoint 2 (Slices 3.3–3.4)** awaiting approval to start Slice 3.5.
 - **Commit:** `feat(cli): add state persistence and cross-repo Leitner mastery engine` (this commit).
+
+---
+
+## Cycle 1 — Phase 3, Slice 3.5: Root `SKILL.md` & Phase Runbooks `00`–`03` (2026-12-20)
+- **Artifacts Created/Updated:**
+  - `architecture/skill-pedagogy.md` (`56` lines — Layer 1 SOP: Dual-Pace, Bi-Directional Bridge, 3-Tier Resources, `T-02`/`T-06` boundaries, Non-Bug Policy Refusals 1–5, canonical CLI boundary).
+  - `skills/reverse-learn/SKILL.md` (`43 / 100` lines — UTF-8 no-BOM, LF, strictly ASCII-only, `name='reverse-learn'`, `description` `760` chars with zero `<`/`>`, `compatibility` `132` chars).
+  - `skills/reverse-learn/references/phases/00-calibrate-and-recon.md` (`75 / 140` lines).
+  - `skills/reverse-learn/references/phases/01-golden-paths.md` (`69 / 140` lines).
+  - `skills/reverse-learn/references/phases/02-language-bridge.md` (`61 / 140` lines).
+  - `skills/reverse-learn/references/phases/03-workflows-and-audit.md` (`69 / 140` lines).
+  - `task_plan.md`, `progress.md`, `AGENTS.md`.
+- **Adversarial Read-Only Review (`Contract Adversarial Reviewer`, `0` HIGH, `2` MEDIUM, `2` LOW — All Closed):**
+  - Clarified in `00-calibrate-and-recon.md` that v1 `state init` persists the default CS-grad profile unless the user manually edits `~/.reverse-learn/profile.json` (in-session overrides apply without corrupting the schema).
+  - Aligned secret non-read denylist across `skill-pedagogy.md`, `SKILL.md`, `00`, and `03` with `architecture/cli-engine.md` §3.1 (`.envrc`, `.npmrc`, `id_ed25519*`, `id_ecdsa*`, `*.pfx`, `*credentials*.json/.yaml/.yml`, and `recon.json`'s `secret_files_present_unopened`).
+  - Qualified nested `recon.json` field paths (`manifests.detected_configs`, `manifests.env_example_keys`, `totals.files_scanned`, `totals.total_loc`) across `00`, `02`, and `03`.
+- **Fresh Verification Evidence:**
+  - `PYTHONUTF8=1 python .agents/skills/skill-creator/scripts/quick_validate.py skills/reverse-learn` → `Skill is valid!` (`exit 0`).
+  - `python .agents/skills/skill-creator/scripts/quick_validate.py skills/reverse-learn` (default Windows encoding) → `Skill is valid!` (`exit 0`).
+  - Inline budget/ASCII/BOM/LF/bidi/link/heading/legacy-token/denylist/qualified-path validator → `ALL_POST_FIX_CHECKS_PASSED` (`exit 0`).
+  - `RL_FAST_CHECK=1 python -m unittest discover -s tests -p "test_*.py" -v` → `Ran 33 tests in 70.517s — OK (skipped=1)` (`exit 0`, zero failures).
+  - `python -m compileall -q skills/ tests/` → `exit 0`.
+- **Status:** Slice 3.5 Complete — Ready for Slice 3.6 (Phases `04`–`06` & Output Templates).
+- **Commit:** `feat(skill): add pedagogy SOP, root SKILL.md router, and phase 00-03 runbooks` (this commit).

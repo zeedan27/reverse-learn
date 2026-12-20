@@ -65,7 +65,7 @@
   - Inspect `git status` and `git diff --staged` (confirming zero secrets, zero leaked home paths, and zero code in `skills/` or `tools/`), stage **named Phase 0–2 docs/config files only** (never `git add .`), and create a clean baseline Conventional Commit so Phase 3 starts from a valid `HEAD`.
   - Log all handshake evidence in `progress.md`, update `AGENTS.md` `Current Cycle & Phase`, and **STOP at Phase 2 Checkpoint** awaiting explicit user sign-off before reading Phase 3 skills and expanding Phase 3.
 
-## Phase 3: Organization — 3-Layer Build (In Progress — Slice 3.4 Complete, Slice-Batch Checkpoint 2)
+## Phase 3: Organization — 3-Layer Build (In Progress — Slice 3.5 Complete, Ready for Slice 3.6)
 > **Loaded Skills & References Before Planning:** `scope/SKILL.md`, `references/stack-matrix.md`, `references/spec-and-convergence.md`, `references/review-and-quality.md`, `references/caching-and-scaling.md`, `references/ai-and-agents.md`, `references/skills-and-safety.md`, `test-driven-development/SKILL.md` (+ `writing-good-tests.md`), `requesting-code-review/SKILL.md` (+ `code-reviewer.md`), `verification-before-completion/SKILL.md`, `systematic-debugging/SKILL.md`, and `.agents/skills/skill-creator/SKILL.md` (+ `references/schemas.md`, `scripts/quick_validate.py`, `scripts/package_skill.py`).
 > *(Stack-conditional `supabase`, `stripe-best-practices`, Layer 6/9/10, and Layer 1 UI skills are `N/A` per `findings.md`. Conditional `subagent-driven-development` is omitted for this T1 sequential `1–2`-slice batch build so active skill count stays at `6` and `rl_tool.py` / `task_plan.md` edits never collide.)*
 > **Execution Guardrails:** Update governing `architecture/` SOP *before* code; strict TDD (`write failing test -> verify fail -> implement -> verify pass -> refactor -> Guard-the-Bar & fresh read-only adversarial review -> flush task_plan.md/progress.md -> named-file commit`); `<= 2` code files per slice (`<= 5` ceiling); pause at **Slice-Batch Checkpoints** every `1–2` slices; zero mutations to real `~/.reverse-learn/`, `~/.gemini/`, or `~/.claude/` during tests.
@@ -155,11 +155,11 @@
   - `SKILL.md`: `<= 100` lines, UTF-8 no-BOM, ASCII-safe, valid frontmatter (`name: reverse-learn`, `description` `50..1024` chars with zero `<`/`>` per `REQ-07`, `compatibility <= 500` chars); passes `PYTHONUTF8=1 python .agents/skills/skill-creator/scripts/quick_validate.py skills/reverse-learn`.
   - Phases `00`–`03`: each `<= 140` lines, exact `rl_tool.py` subcommand flags (`--target`, `state update`), exact Section 4.2 artifact headings, `T-06` untrusted-repo rule, and valid relative file references.
 - **Steps:**
-  - [ ] Write `architecture/skill-pedagogy.md` SOP (Dual-Pace, Bi-Directional Bridge, 3-Tier Resources, `T-06` untrusted-repo boundary, Non-Bug Policy Refusals 1–5).
-  - [ ] Author `skills/reverse-learn/SKILL.md` and `references/phases/00`–`03`.
-  - [ ] Run `quick_validate.py` + line-budget/ASCII/link check + existing `unittest` suite.
-  - [ ] Run fresh read-only adversarial review (verifying zero contradictions against `architecture/schemas.md` & `findings.md`); fix findings.
-  - [ ] Flush `task_plan.md` (`[x]`), `progress.md`, and named-file commit.
+  - [x] Write `architecture/skill-pedagogy.md` SOP (Dual-Pace, Bi-Directional Bridge, 3-Tier Resources, `T-06` untrusted-repo boundary, Non-Bug Policy Refusals 1–5).
+  - [x] Author `skills/reverse-learn/SKILL.md` and `references/phases/00`–`03`.
+  - [x] Run `quick_validate.py` + line-budget/ASCII/link check + existing `unittest` suite.
+  - [x] Run fresh read-only adversarial review (verifying zero contradictions against `architecture/schemas.md` & `findings.md`); fix findings.
+  - [x] Flush `task_plan.md` (`[x]`), `progress.md`, and named-file commit.
 
 ### Slice 3.6 — Phase Runbooks `04`–`06` & Output Templates (`SYLLABUS`, `DECISION_CARD`, `DEFENSE_SHEET`)
 - **Files (`0` code + `6` skill docs):** `skills/reverse-learn/references/phases/04-syllabus-and-cram.md`, `05-teach-and-lab.md`, `06-interview-dojo.md`, `skills/reverse-learn/templates/SYLLABUS.template.md`, `DECISION_CARD.template.md`, `DEFENSE_SHEET.template.md`.
