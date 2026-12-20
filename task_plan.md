@@ -65,7 +65,7 @@
   - Inspect `git status` and `git diff --staged` (confirming zero secrets, zero leaked home paths, and zero code in `skills/` or `tools/`), stage **named Phase 0–2 docs/config files only** (never `git add .`), and create a clean baseline Conventional Commit so Phase 3 starts from a valid `HEAD`.
   - Log all handshake evidence in `progress.md`, update `AGENTS.md` `Current Cycle & Phase`, and **STOP at Phase 2 Checkpoint** awaiting explicit user sign-off before reading Phase 3 skills and expanding Phase 3.
 
-## Phase 3: Organization — 3-Layer Build (In Progress — Slice 3.3 Complete, Ready for Slice 3.4)
+## Phase 3: Organization — 3-Layer Build (In Progress — Slice 3.4 Complete, Slice-Batch Checkpoint 2)
 > **Loaded Skills & References Before Planning:** `scope/SKILL.md`, `references/stack-matrix.md`, `references/spec-and-convergence.md`, `references/review-and-quality.md`, `references/caching-and-scaling.md`, `references/ai-and-agents.md`, `references/skills-and-safety.md`, `test-driven-development/SKILL.md` (+ `writing-good-tests.md`), `requesting-code-review/SKILL.md` (+ `code-reviewer.md`), `verification-before-completion/SKILL.md`, `systematic-debugging/SKILL.md`, and `.agents/skills/skill-creator/SKILL.md` (+ `references/schemas.md`, `scripts/quick_validate.py`, `scripts/package_skill.py`).
 > *(Stack-conditional `supabase`, `stripe-best-practices`, Layer 6/9/10, and Layer 1 UI skills are `N/A` per `findings.md`. Conditional `subagent-driven-development` is omitted for this T1 sequential `1–2`-slice batch build so active skill count stays at `6` and `rl_tool.py` / `task_plan.md` edits never collide.)*
 > **Execution Guardrails:** Update governing `architecture/` SOP *before* code; strict TDD (`write failing test -> verify fail -> implement -> verify pass -> refactor -> Guard-the-Bar & fresh read-only adversarial review -> flush task_plan.md/progress.md -> named-file commit`); `<= 2` code files per slice (`<= 5` ceiling); pause at **Slice-Batch Checkpoints** every `1–2` slices; zero mutations to real `~/.reverse-learn/`, `~/.gemini/`, or `~/.claude/` during tests.
@@ -142,11 +142,11 @@
   4. `REQ-06`: concept mastered (`level >= 2`) in Repo A surfaces in Repo B's `prior_mastered_concepts` on `state init` and `state show` (excluding `level <= 1` and Repo-B-only concepts); `state show` reports due spaced-retrieval concepts (`due_reviews`).
   5. `INV-02` / `T-07` & untrusted reads: corrupt JSON or unsupported `schema_version` exits `2` (`ERR_CORRUPT_STATE`); additive unknown top-level fields are tolerated; simulated write failure leaves prior valid JSON untouched with zero leftover `.tmp-*` files.
 - **Steps:**
-  - [ ] Update `architecture/cli-engine.md` with `state` & Leitner scheduling rules.
-  - [ ] Write failing `tests/test_rl_state.py` and verify RED.
-  - [ ] Implement `cmd_state` in `skills/reverse-learn/scripts/rl_tool.py`; verify full test suite GREEN + `compileall`.
-  - [ ] Run Guard-the-Bar + fresh read-only adversarial review; fix findings.
-  - [ ] Flush `task_plan.md` (`[x]`), `progress.md`, named-file commit, and **STOP at Slice-Batch Checkpoint 2** (Slices `3.3`–`3.4`).
+  - [x] Update `architecture/cli-engine.md` with `state` & Leitner scheduling rules.
+  - [x] Write failing `tests/test_rl_state.py` and verify RED.
+  - [x] Implement `cmd_state` in `skills/reverse-learn/scripts/rl_tool.py`; verify full test suite GREEN + `compileall`.
+  - [x] Run Guard-the-Bar + fresh read-only adversarial review; fix findings.
+  - [x] Flush `task_plan.md` (`[x]`), `progress.md`, named-file commit, and **STOP at Slice-Batch Checkpoint 2** (Slices `3.3`–`3.4`).
 
 ### Slice 3.5 — Root `SKILL.md` & Phase Runbooks `00`–`03`
 - **Files (`0` code + `1` SOP + `5` skill docs):** `architecture/skill-pedagogy.md` (new SOP), `skills/reverse-learn/SKILL.md`, `skills/reverse-learn/references/phases/00-calibrate-and-recon.md`, `01-golden-paths.md`, `02-language-bridge.md`, `03-workflows-and-audit.md`.

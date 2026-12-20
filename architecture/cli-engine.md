@@ -1,6 +1,6 @@
 # CLI Engine SOP (`skills/reverse-learn/scripts/rl_tool.py`)
 
-> **Status:** Active (Cycle 1 — Phase 3, Slice 3.3). Extended in place by Slice `3.4`.
+> **Status:** Active (Cycle 1 — Phase 3, Slice 3.4).
 > **Contract Authority:** [schemas.md](./schemas.md) owns all JSON shapes, exit codes, error codes, and behavioral invariants.
 
 ## 1. Runtime Seam & Compatibility
@@ -234,3 +234,56 @@ Before any `reset`, `remove` (when path exists), or active `status` inspection, 
   - Unlink any `copied_env_files` inside `sandbox_dir` (verifying non-reparse and strict containment inside `sandbox_dir`).
   - Run `git worktree remove --force .reverse-learn/sandbox` from `repo_root`.
   - Remove `.sandbox.meta` if present; sync `state.json.sandbox` to inactive if `state.json` exists; return `{"action": "remove", "removed": true, "already_absent": false, "path": ".reverse-learn/sandbox"}`.
+
+## 7. `state` Subcommand (`rl_tool.py state`)
+
+### 7.1 Signatures & Envelope
+- `python rl_tool.py state init --repo <path> [--mode standard|cram] [--deadline YYYY-MM-DD] [--home-dir <path>] [--overwrite]`
+- `python rl_tool.py state show --repo <path> [--home-dir <path>]`
+- `python rl_tool.py state update --repo <path> [--home-dir <path>] [--phase <0..6>] [--active-module <id>] [--mode standard|cram] [--deadline YYYY-MM-DD] [--readiness <0.0..1.0>] [--demo-runnable true|false] [--run-cmd <str>] [--add-golden-path <slug>] [--register-module <id:tier:title>] [--unlock-module <id>] [--complete-module <id:score>]`
+- `python rl_tool.py state mastery --repo <path> --concept <domain.slug> --level <0..3> [--miss <note>] [--home-dir <path>]`
+- Envelope `"command": "state"`, with `"action": "init" | "show" | "update" | "mastery"` inside `data`.
+
+### 7.2 Home Directory & Repo Resolution (`--home-dir` / `REVERSE_LEARN_HOME`)
+- **Home precedence:** `--home-dir` (if provided, must be non-empty stripped string) → `os.environ.get("REVERSE_LEARN_HOME")` (if non-empty stripped string) → `Path.home() / ".reverse-learn"`.
+- `<home_dir>` stores `profile.json` and `mastery.json` directly (`dir_mode=0o700`, `file_mode=0o600` on POSIX via `write_json_atomic`).
+- Home path validation rejects `\x00`, UNC paths (`//` or `\\`), Windows drive-relative paths (`C:rel`), symlink/NTFS junction at `<home_dir>` or `<home_dir>/{profile,mastery}.json` (`ERR_UNSAFE_PATH`, `exit 2`), non-directory `<home_dir>` (`ERR_UNSAFE_PATH`, `exit 2`), or non-regular `profile.json`/`mastery.json` (`ERR_CORRUPT_STATE`, `exit 2`).
+- **Repo validation (works for both git and non-git directories):** empty/whitespace `--repo` → `ERR_INVALID_ARGS` (`exit 2`); missing or non-directory `--repo` → `ERR_REPO_NOT_FOUND` (`exit 3`); symlink/NTFS junction `.reverse-learn` or `state.json` → `ERR_PATH_OUTSIDE_REPO` (`exit 2`); non-directory `.reverse-learn` or non-regular `state.json` → `ERR_CORRUPT_STATE` (`exit 2`). If `_detect_local_git_repo(repo_root)` is true, `state init` ensures `.reverse-learn/` in `.git/info/exclude` idempotently.
+
+### 7.3 Untrusted-Read Schema Validation (Forward-Compatible)
+- All reads (`profile.json`, `mastery.json`, `state.json`) enforce `MAX_STATE_FILE_BYTES = 4,194,304` (`4 MB`), strict UTF-8 RFC 8259 JSON (rejecting `NaN`/`Infinity`/`-Infinity` and `RecursionError`), `schema_version == 1` (exact `int`, rejecting `bool`), and exact required field types/constraints while **tolerating and preserving unknown additive top-level fields**. Corrupt or invalid persisted files raise `ERR_CORRUPT_STATE` (`exit 2`).
+- `_load_existing_state` delegates to `_validate_state_dict` so `sandbox` and `state` share one canonical schema seam.
+
+### 7.4 Action Semantics & Leitner Rules
+- **`init`:**
+  - Creates default CS-grad `profile.json` (`architecture/schemas.md` §3.1 defaults) and empty `mastery.json` (`{"schema_version": 1, "concepts": {}}`) when missing or when `--overwrite` is passed; otherwise reads, validates, and preserves them untouched.
+  - For `state.json`: if missing or `--overwrite`, creates fresh `state.json` (using explicit `--mode`, else `profile["default_mode"]`, syncing `sandbox` from `.sandbox.meta` if an active sandbox exists else `_inactive_sandbox_obj()`, and computing `prior_mastered_concepts` from `mastery.json`); if already present without `--overwrite`, validates and preserves existing progress (`current_phase`, `active_module`, `golden_paths`, `modules`, `readiness_score`, `demo_runnable`, `run_command`, `sandbox`), applies `--mode`/`--deadline` only if explicitly passed, refreshes `prior_mastered_concepts`, and updates `updated_at`.
+- **`show`:**
+  - Strictly **read-only** (zero disk writes). Loads and validates `profile.json`, `mastery.json`, and `state.json` if present (failing `ERR_CORRUPT_STATE` if any existing file is corrupt).
+  - Computes `prior_mastered_concepts` (`REQ-06`: sorted concept IDs in `mastery.json` with `level >= 2` and `any(r != repo_name for r in seen_in_repos)`) and `due_reviews` (sorted by `(next_review, concept)` where `date.fromisoformat(next_review) <= today`).
+  - If `state.json` exists, returns `initialized: true` and `state` (with refreshed `prior_mastered_concepts` in the returned view); if absent, returns `initialized: false`, `state: null`, plus `profile`, `prior_mastered_concepts`, `due_reviews`, and `mastery_count`.
+- **`update`:**
+  - Requires at least one update flag (`ERR_INVALID_ARGS`, `exit 2`) and existing `state.json` (`ERR_INVALID_ARGS`, `exit 2` if uninitialized).
+  - Validates all flags and applies mutations to a deep copy in memory **before** calling `write_json_atomic` so any invalid flag leaves prior `state.json` byte-for-byte untouched:
+    - `--phase`: strict base-10 int `0..6` → `ERR_SCHEMA_INVALID`
+    - `--active-module`: `MODULE_ID_RE = ^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$` (ASCII) → `ERR_SCHEMA_INVALID`
+    - `--mode`: `"standard"` or `"cram"` → `ERR_SCHEMA_INVALID`
+    - `--deadline`: `^\d{4}-\d{2}-\d{2}$` (ASCII) and valid `date.fromisoformat` → `ERR_SCHEMA_INVALID`
+    - `--readiness`: finite float `0.0 <= x <= 1.0` → `ERR_SCHEMA_INVALID`
+    - `--demo-runnable`: case-insensitive `"true"` / `"false"` → `ERR_SCHEMA_INVALID`
+    - `--run-cmd`: non-empty stripped string `<= 500` chars, no `\x00`/`\r`/`\n`, scrubbed via `redact_secrets()` → `ERR_SCHEMA_INVALID`
+    - `--add-golden-path` (repeatable): `GOLDEN_PATH_SLUG_RE = ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$` (ASCII), deduplicated preserving order (`<= 50` entries) → `ERR_SCHEMA_INVALID`
+    - `--register-module` (repeatable, processed before unlock/complete): `raw.split(":", 2)` → `id` (`MODULE_ID_RE`), `tier` (`"0"|"1"|"2"`), `title` (stripped non-empty `<= 160` chars, no `\x00`/`\r`/`\n`, scrubbed via `redact_secrets()`). Upserts by `id` (preserving `status`/`score` if already present; else `status="locked"`, `score=None`).
+    - `--unlock-module` (repeatable): `MODULE_ID_RE`, must exist in `modules` (else `ERR_SCHEMA_INVALID`); sets `status = "unlocked"` when `"locked"` (idempotent; does not regress `"completed"`).
+    - `--complete-module` (repeatable): `raw.split(":", 1)` → `id` (`MODULE_ID_RE`, must exist in `modules`), finite `score` in `0.0..1.0`; sets `status = "completed"`, `score = float(score)`.
+  - If `mastery.json` exists under resolved `home_dir`, validates it and refreshes `prior_mastered_concepts`.
+- **`mastery`:**
+  - Validates `--concept` (`CONCEPT_KEY_RE = ^[a-z0-9]+(\.[a-z0-9-]+)+$`, ASCII, `<= 80` chars → `ERR_SCHEMA_INVALID`), `--level` (strict base-10 int `0..3` → `ERR_SCHEMA_INVALID`), and optional `--miss` (non-empty stripped string, no `\x00`, `redact_secrets()` applied **before** truncating to `<= 200` chars → `ERR_INVALID_ARGS` if blank).
+  - Loads existing `mastery.json` or initializes empty `{"schema_version": 1, "concepts": {}}` in memory.
+  - **Leitner Box Transitions:** `LEITNER_INTERVAL_DAYS = {1: 1, 2: 3, 3: 7, 4: 14, 5: 30}`:
+    - Unseen concept (not yet in `concepts`): `new_box = 1` (`+1d`).
+    - Existing concept with `prev_box`: if `level >= 2`, `new_box = min(5, prev_box + 1)`; if `level <= 1`, `new_box = 1`.
+    - `next_review = (effective_today + timedelta(days=LEITNER_INTERVAL_DAYS[new_box])).isoformat()`.
+  - `seen_in_repos`: deduplicated list preserving order, appending `repo_root.name` if absent, capped to last `50` entries (`[-50:]`).
+  - `recent_misses`: if `--miss` given, append redacted/truncated note and cap to last `5` entries (`[-5:]`).
+  - Atomically persists `mastery.json` (`0o600` / `0o700`).

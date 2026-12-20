@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import copy
 import json
+import math
 import os
 import re
 import secrets
@@ -18,7 +20,7 @@ import stat
 import subprocess
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, NoReturn
 from urllib.parse import unquote, urlparse
@@ -34,6 +36,7 @@ MAX_LOC_FILE_BYTES = 1_048_576  # 1 MB
 BINARY_SNIFF_BYTES = 4_096
 MAX_RECON_BYTES = 24_576  # 24 KB
 MAX_CITE_ARTIFACT_BYTES = 4 * 1024 * 1024  # 4 MB
+MAX_STATE_FILE_BYTES = 4 * 1024 * 1024  # 4 MB
 MAX_SUBPROCESS_BYTES = 65_536  # 64 KB
 DEFAULT_GIT_TIMEOUT = 15
 MAX_GIT_LOG_COMMITS = 200
@@ -541,6 +544,16 @@ def read_json_untrusted(
 ) -> dict[str, Any]:
     """Parse persisted JSON strictly as untrusted input (schemas.md §2.3)."""
     try:
+        st = os.lstat(path)
+    except OSError as exc:
+        raise RLToolError("ERR_IO_FAILED", f"Cannot stat JSON file {path.name}: {exc}", exit_code=3) from exc
+    if st.st_size > MAX_STATE_FILE_BYTES:
+        raise RLToolError(
+            "ERR_CORRUPT_STATE",
+            f"JSON file {path.name} exceeds maximum allowed size ({MAX_STATE_FILE_BYTES} bytes).",
+            exit_code=2,
+        )
+    try:
         raw_text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
         raise RLToolError(
@@ -552,8 +565,12 @@ def read_json_untrusted(
         raise RLToolError("ERR_IO_FAILED", f"Cannot read JSON file {path.name}: {exc}", exit_code=3) from exc
 
     try:
-        data = json.loads(raw_text, parse_constant=_reject_json_constant)
-    except (json.JSONDecodeError, ValueError) as exc:
+        data = json.loads(
+            raw_text,
+            parse_constant=_reject_json_constant,
+            object_pairs_hook=_reject_duplicate_json_keys,
+        )
+    except (json.JSONDecodeError, ValueError, RecursionError) as exc:
         raise RLToolError(
             "ERR_CORRUPT_STATE",
             f"Malformed JSON in {path.name}: {exc}",
@@ -2824,7 +2841,8 @@ def _load_existing_state(rl_dir: Path) -> dict[str, Any] | None:
             "state.json exists and is not a regular file.",
             exit_code=2,
         )
-    return read_json_untrusted(state_path, expected_version=SCHEMA_VERSION)
+    data = read_json_untrusted(state_path, expected_version=SCHEMA_VERSION)
+    return _validate_state_dict(data, source_name="state.json")
 
 
 def _sync_state_sandbox(
@@ -3205,6 +3223,897 @@ def run_sandbox_remove(repo_path: Path | str) -> dict[str, Any]:
     }
 
 
+CONCEPT_KEY_RE = re.compile(r"^[a-z0-9]+(\.[a-z0-9-]+)+$", re.ASCII)
+MAX_CONCEPT_KEY_CHARS = 80
+MODULE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$", re.ASCII)
+GOLDEN_PATH_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", re.ASCII)
+ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$", re.ASCII)
+STRICT_INT_RE = re.compile(r"^-?[0-9]+$", re.ASCII)
+VALID_MODES = frozenset({"standard", "cram"})
+VALID_MODULE_STATUSES = frozenset({"locked", "unlocked", "completed"})
+LEITNER_INTERVAL_DAYS: dict[int, int] = {1: 1, 2: 3, 3: 7, 4: 14, 5: 30}
+MAX_SEEN_IN_REPOS = 50
+MAX_RECENT_MISSES = 5
+MAX_MISS_NOTE_CHARS = 200
+MAX_GOLDEN_PATHS = 50
+MAX_RUN_CMD_CHARS = 500
+MAX_MODULE_TITLE_CHARS = 160
+REVERSE_LEARN_HOME_ENV = "REVERSE_LEARN_HOME"
+
+
+def _is_exact_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_finite_number(value: Any) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return math.isfinite(float(value))
+
+
+def _is_valid_iso_date_str(value: Any) -> bool:
+    if not isinstance(value, str) or not ISO_DATE_RE.fullmatch(value):
+        return False
+    try:
+        date.fromisoformat(value)
+        return True
+    except ValueError:
+        return False
+
+
+def _default_profile_payload() -> dict[str, Any]:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "known_languages": {
+            "Java": "university-intermediate",
+            "C": "university-intermediate",
+            "C++": "university-intermediate",
+            "Python": "university-intermediate",
+        },
+        "unfamiliar_targets": ["JavaScript", "TypeScript", "React", "Next.js", "FastAPI", "Rust"],
+        "graduation_target": "2027-01",
+        "market_context": "Bangladesh Junior SWE Technical Interviews (3-Layer Workflow + CS Viva Pivot)",
+        "target_roles": ["Junior Software Engineer", "Full-Stack Engineer", "Backend Engineer"],
+        "default_mode": "standard",
+        "updated_at": _utc_now_iso(),
+    }
+
+
+def _default_mastery_payload() -> dict[str, Any]:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "concepts": {},
+    }
+
+
+def _default_state_payload(
+    *,
+    repo_name: str,
+    mode: str,
+    deadline: str | None,
+    sandbox_obj: dict[str, Any],
+    prior_mastered_concepts: list[str],
+) -> dict[str, Any]:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "repo_name": repo_name,
+        "mode": mode,
+        "current_phase": 0,
+        "active_module": None,
+        "deadline": deadline,
+        "demo_runnable": None,
+        "run_command": None,
+        "sandbox": sandbox_obj,
+        "golden_paths": [],
+        "modules": [],
+        "readiness_score": 0.0,
+        "prior_mastered_concepts": prior_mastered_concepts,
+        "updated_at": _utc_now_iso(),
+    }
+
+
+def _validate_profile_dict(data: dict[str, Any], *, source_name: str = "profile.json") -> dict[str, Any]:
+    known = data.get("known_languages")
+    if (
+        not isinstance(known, dict)
+        or not known
+        or not all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in known.items())
+    ):
+        raise RLToolError(
+            "ERR_CORRUPT_STATE",
+            f"Invalid 'known_languages' in {source_name}; expected non-empty object of string->string.",
+            exit_code=2,
+        )
+    default_mode = data.get("default_mode")
+    if not isinstance(default_mode, str) or default_mode not in VALID_MODES:
+        raise RLToolError(
+            "ERR_CORRUPT_STATE",
+            f"Invalid 'default_mode' in {source_name}: {default_mode!r}.",
+            exit_code=2,
+        )
+    updated_at = data.get("updated_at")
+    if not isinstance(updated_at, str) or not updated_at:
+        raise RLToolError(
+            "ERR_CORRUPT_STATE",
+            f"Invalid 'updated_at' in {source_name}.",
+            exit_code=2,
+        )
+    return data
+
+
+def _validate_mastery_dict(data: dict[str, Any], *, source_name: str = "mastery.json") -> dict[str, Any]:
+    concepts = data.get("concepts")
+    if not isinstance(concepts, dict):
+        raise RLToolError(
+            "ERR_CORRUPT_STATE",
+            f"Invalid 'concepts' in {source_name}; expected object.",
+            exit_code=2,
+        )
+    for key, entry in concepts.items():
+        if not isinstance(key, str) or len(key) > MAX_CONCEPT_KEY_CHARS or not CONCEPT_KEY_RE.fullmatch(key):
+            raise RLToolError(
+                "ERR_CORRUPT_STATE",
+                f"Invalid concept key {key!r} in {source_name}.",
+                exit_code=2,
+            )
+        if not isinstance(entry, dict):
+            raise RLToolError(
+                "ERR_CORRUPT_STATE",
+                f"Invalid mastery entry for {key!r} in {source_name}.",
+                exit_code=2,
+            )
+        lvl = entry.get("level")
+        if not _is_exact_int(lvl) or not (0 <= lvl <= 3):
+            raise RLToolError(
+                "ERR_CORRUPT_STATE",
+                f"Invalid level for concept {key!r} in {source_name}.",
+                exit_code=2,
+            )
+        box = entry.get("leitner_box")
+        if not _is_exact_int(box) or not (1 <= box <= 5):
+            raise RLToolError(
+                "ERR_CORRUPT_STATE",
+                f"Invalid leitner_box for concept {key!r} in {source_name}.",
+                exit_code=2,
+            )
+        next_rev = entry.get("next_review")
+        if not _is_valid_iso_date_str(next_rev):
+            raise RLToolError(
+                "ERR_CORRUPT_STATE",
+                f"Invalid next_review for concept {key!r} in {source_name}.",
+                exit_code=2,
+            )
+        seen = entry.get("seen_in_repos")
+        if not isinstance(seen, list) or not all(isinstance(r, str) for r in seen):
+            raise RLToolError(
+                "ERR_CORRUPT_STATE",
+                f"Invalid seen_in_repos for concept {key!r} in {source_name}.",
+                exit_code=2,
+            )
+        misses = entry.get("recent_misses")
+        if not isinstance(misses, list) or not all(isinstance(m, str) for m in misses):
+            raise RLToolError(
+                "ERR_CORRUPT_STATE",
+                f"Invalid recent_misses for concept {key!r} in {source_name}.",
+                exit_code=2,
+            )
+    return data
+
+
+def _validate_state_dict(data: dict[str, Any], *, source_name: str = "state.json") -> dict[str, Any]:
+    if not isinstance(data.get("repo_name"), str) or not data["repo_name"]:
+        raise RLToolError("ERR_CORRUPT_STATE", f"Invalid 'repo_name' in {source_name}.", exit_code=2)
+    mode = data.get("mode")
+    if not isinstance(mode, str) or mode not in VALID_MODES:
+        raise RLToolError("ERR_CORRUPT_STATE", f"Invalid 'mode' in {source_name}.", exit_code=2)
+    phase = data.get("current_phase")
+    if not _is_exact_int(phase) or not (0 <= phase <= 6):
+        raise RLToolError("ERR_CORRUPT_STATE", f"Invalid 'current_phase' in {source_name}.", exit_code=2)
+    active_mod = data.get("active_module")
+    if active_mod is not None and not isinstance(active_mod, str):
+        raise RLToolError("ERR_CORRUPT_STATE", f"Invalid 'active_module' in {source_name}.", exit_code=2)
+    deadline = data.get("deadline")
+    if deadline is not None and not _is_valid_iso_date_str(deadline):
+        raise RLToolError("ERR_CORRUPT_STATE", f"Invalid 'deadline' in {source_name}.", exit_code=2)
+    demo_runnable = data.get("demo_runnable")
+    if demo_runnable is not None and not isinstance(demo_runnable, bool):
+        raise RLToolError("ERR_CORRUPT_STATE", f"Invalid 'demo_runnable' in {source_name}.", exit_code=2)
+    run_cmd = data.get("run_command")
+    if run_cmd is not None and not isinstance(run_cmd, str):
+        raise RLToolError("ERR_CORRUPT_STATE", f"Invalid 'run_command' in {source_name}.", exit_code=2)
+    readiness = data.get("readiness_score")
+    if not _is_finite_number(readiness) or not (0.0 <= float(readiness) <= 1.0):
+        raise RLToolError("ERR_CORRUPT_STATE", f"Invalid 'readiness_score' in {source_name}.", exit_code=2)
+    sandbox_obj = data.get("sandbox")
+    if not isinstance(sandbox_obj, dict) or not isinstance(sandbox_obj.get("active"), bool):
+        raise RLToolError("ERR_CORRUPT_STATE", f"Invalid 'sandbox' object in {source_name}.", exit_code=2)
+    golden_paths = data.get("golden_paths")
+    if not isinstance(golden_paths, list) or not all(isinstance(p, str) for p in golden_paths):
+        raise RLToolError("ERR_CORRUPT_STATE", f"Invalid 'golden_paths' in {source_name}.", exit_code=2)
+    modules = data.get("modules")
+    if not isinstance(modules, list):
+        raise RLToolError("ERR_CORRUPT_STATE", f"Invalid 'modules' in {source_name}.", exit_code=2)
+    for mod in modules:
+        if not isinstance(mod, dict):
+            raise RLToolError("ERR_CORRUPT_STATE", f"Invalid module entry in {source_name}.", exit_code=2)
+        if not isinstance(mod.get("id"), str) or not mod["id"]:
+            raise RLToolError("ERR_CORRUPT_STATE", f"Invalid module 'id' in {source_name}.", exit_code=2)
+        if not isinstance(mod.get("title"), str):
+            raise RLToolError("ERR_CORRUPT_STATE", f"Invalid module 'title' in {source_name}.", exit_code=2)
+        tier = mod.get("tier")
+        if not _is_exact_int(tier) or tier not in {0, 1, 2}:
+            raise RLToolError("ERR_CORRUPT_STATE", f"Invalid module 'tier' in {source_name}.", exit_code=2)
+        status = mod.get("status")
+        if not isinstance(status, str) or status not in VALID_MODULE_STATUSES:
+            raise RLToolError("ERR_CORRUPT_STATE", f"Invalid module 'status' in {source_name}.", exit_code=2)
+        score = mod.get("score")
+        if score is not None and (not _is_finite_number(score) or not (0.0 <= float(score) <= 1.0)):
+            raise RLToolError("ERR_CORRUPT_STATE", f"Invalid module 'score' in {source_name}.", exit_code=2)
+    prior = data.get("prior_mastered_concepts")
+    if not isinstance(prior, list) or not all(isinstance(c, str) for c in prior):
+        raise RLToolError(
+            "ERR_CORRUPT_STATE",
+            f"Invalid 'prior_mastered_concepts' in {source_name}.",
+            exit_code=2,
+        )
+    if not isinstance(data.get("updated_at"), str) or not data["updated_at"]:
+        raise RLToolError("ERR_CORRUPT_STATE", f"Invalid 'updated_at' in {source_name}.", exit_code=2)
+    return data
+
+
+def _resolve_home_dir(home_dir: Path | str | None = None) -> Path:
+    if home_dir is not None:
+        raw = str(home_dir)
+        if not raw.strip():
+            raise RLToolError("ERR_INVALID_ARGS", "--home-dir must be a non-empty path.", exit_code=2)
+    else:
+        env_val = os.environ.get(REVERSE_LEARN_HOME_ENV)
+        if env_val is not None:
+            if not env_val.strip():
+                raise RLToolError(
+                    "ERR_INVALID_ARGS",
+                    f"{REVERSE_LEARN_HOME_ENV} must be a non-empty path when set.",
+                    exit_code=2,
+                )
+            raw = env_val
+        else:
+            raw = str(Path.home() / ".reverse-learn")
+
+    if "\x00" in raw:
+        raise RLToolError("ERR_UNSAFE_PATH", "NUL byte rejected in home directory path.", exit_code=2)
+    normalized = raw.replace("\\", "/")
+    if normalized.startswith("//"):
+        raise RLToolError("ERR_UNSAFE_PATH", f"UNC home directory path rejected: {raw!r}", exit_code=2)
+    if WINDOWS_DRIVE_RE.match(normalized) and (len(normalized) < 3 or normalized[2] != "/"):
+        raise RLToolError(
+            "ERR_UNSAFE_PATH",
+            f"Windows drive-relative home directory path rejected: {raw!r}",
+            exit_code=2,
+        )
+
+    home_path = Path(raw)
+    if os.path.lexists(home_path):
+        if _is_reparse_or_symlink(home_path):
+            raise RLToolError(
+                "ERR_UNSAFE_PATH",
+                "Refusing to operate on symlinked or junctioned home directory.",
+                exit_code=2,
+            )
+        if not home_path.is_dir():
+            raise RLToolError(
+                "ERR_UNSAFE_PATH",
+                "Home directory path exists and is not a directory.",
+                exit_code=2,
+            )
+    return home_path
+
+
+def _resolve_state_repo(repo_path: Path | str) -> tuple[Path, Path]:
+    raw_repo = str(repo_path)
+    if not raw_repo.strip():
+        raise RLToolError("ERR_INVALID_ARGS", "Repository path must be non-empty.", exit_code=2)
+    repo_p = Path(raw_repo)
+    if not repo_p.exists() or not repo_p.is_dir():
+        raise RLToolError(
+            "ERR_REPO_NOT_FOUND",
+            f"Repository directory not found: {repo_p}",
+            exit_code=3,
+        )
+    try:
+        repo_root = repo_p.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise RLToolError("ERR_REPO_NOT_FOUND", f"Invalid repository root: {exc}", exit_code=3) from exc
+
+    rl_dir = repo_root / ".reverse-learn"
+    if os.path.lexists(rl_dir):
+        if _is_reparse_or_symlink(rl_dir):
+            raise RLToolError(
+                "ERR_PATH_OUTSIDE_REPO",
+                "Refusing to operate inside symlinked or junctioned .reverse-learn directory.",
+                exit_code=2,
+            )
+        if not rl_dir.is_dir():
+            raise RLToolError(
+                "ERR_CORRUPT_STATE",
+                ".reverse-learn exists and is not a directory.",
+                exit_code=2,
+            )
+    return repo_root, rl_dir
+
+
+def _load_home_json(
+    home_path: Path,
+    filename: str,
+    validator: Any,
+) -> dict[str, Any] | None:
+    target = home_path / filename
+    if not os.path.lexists(target):
+        return None
+    if _is_reparse_or_symlink(target):
+        raise RLToolError(
+            "ERR_UNSAFE_PATH",
+            f"Refusing to read symlinked or junctioned {filename}.",
+            exit_code=2,
+        )
+    if not target.is_file():
+        raise RLToolError(
+            "ERR_CORRUPT_STATE",
+            f"{filename} exists and is not a regular file.",
+            exit_code=2,
+        )
+    data = read_json_untrusted(target, expected_version=SCHEMA_VERSION)
+    return validator(data, source_name=filename)
+
+
+def _compute_prior_mastered_concepts(mastery_data: dict[str, Any] | None, repo_name: str) -> list[str]:
+    if not mastery_data:
+        return []
+    concepts = mastery_data.get("concepts", {})
+    result: list[str] = []
+    for key, entry in concepts.items():
+        if entry["level"] >= 2 and any(r != repo_name for r in entry["seen_in_repos"]):
+            result.append(key)
+    return sorted(result)
+
+
+def _compute_due_reviews(mastery_data: dict[str, Any] | None, today_date: date) -> list[dict[str, Any]]:
+    if not mastery_data:
+        return []
+    concepts = mastery_data.get("concepts", {})
+    due: list[dict[str, Any]] = []
+    for key, entry in concepts.items():
+        rev_date = date.fromisoformat(entry["next_review"])
+        if rev_date <= today_date:
+            due.append(
+                {
+                    "concept": key,
+                    "level": entry["level"],
+                    "leitner_box": entry["leitner_box"],
+                    "next_review": entry["next_review"],
+                }
+            )
+    due.sort(key=lambda item: (item["next_review"], item["concept"]))
+    return due
+
+
+def _parse_strict_int_range(raw: Any, field: str, lo: int, hi: int) -> int:
+    if isinstance(raw, bool):
+        raise RLToolError("ERR_SCHEMA_INVALID", f"{field} must be an integer in {lo}..{hi}.", exit_code=2)
+    if isinstance(raw, int):
+        val = raw
+    elif isinstance(raw, str):
+        stripped = raw.strip()
+        if not STRICT_INT_RE.fullmatch(stripped):
+            raise RLToolError(
+                "ERR_SCHEMA_INVALID",
+                f"{field} must be an integer in {lo}..{hi}, got {raw!r}.",
+                exit_code=2,
+            )
+        val = int(stripped)
+    else:
+        raise RLToolError("ERR_SCHEMA_INVALID", f"{field} must be an integer in {lo}..{hi}.", exit_code=2)
+    if not (lo <= val <= hi):
+        raise RLToolError(
+            "ERR_SCHEMA_INVALID",
+            f"{field} must be between {lo} and {hi}, got {val}.",
+            exit_code=2,
+        )
+    return val
+
+
+def _parse_unit_float(raw: Any, field: str) -> float:
+    if isinstance(raw, bool):
+        raise RLToolError("ERR_SCHEMA_INVALID", f"{field} must be a finite float in 0.0..1.0.", exit_code=2)
+    try:
+        val = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise RLToolError(
+            "ERR_SCHEMA_INVALID",
+            f"{field} must be a finite float in 0.0..1.0, got {raw!r}.",
+            exit_code=2,
+        ) from exc
+    if not math.isfinite(val) or not (0.0 <= val <= 1.0):
+        raise RLToolError(
+            "ERR_SCHEMA_INVALID",
+            f"{field} must be a finite float in 0.0..1.0, got {raw!r}.",
+            exit_code=2,
+        )
+    return val
+
+
+def _validate_mode(mode: str) -> str:
+    if not isinstance(mode, str) or mode not in VALID_MODES:
+        raise RLToolError(
+            "ERR_SCHEMA_INVALID",
+            f"Invalid mode {mode!r}; expected 'standard' or 'cram'.",
+            exit_code=2,
+        )
+    return mode
+
+
+def _validate_deadline(deadline: str) -> str:
+    if not _is_valid_iso_date_str(deadline):
+        raise RLToolError(
+            "ERR_SCHEMA_INVALID",
+            f"Invalid deadline {deadline!r}; expected valid YYYY-MM-DD date.",
+            exit_code=2,
+        )
+    return deadline
+
+
+def _validate_concept_key(concept: str) -> str:
+    if (
+        not isinstance(concept, str)
+        or len(concept) > MAX_CONCEPT_KEY_CHARS
+        or not CONCEPT_KEY_RE.fullmatch(concept)
+    ):
+        raise RLToolError(
+            "ERR_SCHEMA_INVALID",
+            f"Invalid concept key {concept!r}; expected domain.slug (lowercase ASCII, <= {MAX_CONCEPT_KEY_CHARS} chars).",
+            exit_code=2,
+        )
+    return concept
+
+
+def _validate_module_id(module_id: str, field: str = "module id") -> str:
+    if not isinstance(module_id, str) or not MODULE_ID_RE.fullmatch(module_id):
+        raise RLToolError(
+            "ERR_SCHEMA_INVALID",
+            f"Invalid {field} {module_id!r}.",
+            exit_code=2,
+        )
+    return module_id
+
+
+def run_state_init(
+    repo_path: Path | str,
+    *,
+    mode: str | None = None,
+    deadline: str | None = None,
+    home_dir: Path | str | None = None,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    if mode is not None:
+        _validate_mode(mode)
+    if deadline is not None:
+        _validate_deadline(deadline)
+
+    repo_root, rl_dir = _resolve_state_repo(repo_path)
+    resolved_home = _resolve_home_dir(home_dir)
+
+    profile_path = resolved_home / "profile.json"
+    mastery_path = resolved_home / "mastery.json"
+    state_path = rl_dir / "state.json"
+
+    # Pre-validate ALL existing files and overwrite targets BEFORE any disk writes.
+    existing_profile = None if overwrite else _load_home_json(resolved_home, "profile.json", _validate_profile_dict)
+    existing_mastery = None if overwrite else _load_home_json(resolved_home, "mastery.json", _validate_mastery_dict)
+    existing_state = None if overwrite else _load_existing_state(rl_dir)
+
+    if overwrite:
+        for p, fname in ((profile_path, "profile.json"), (mastery_path, "mastery.json")):
+            if os.path.lexists(p):
+                if _is_reparse_or_symlink(p):
+                    raise RLToolError("ERR_UNSAFE_PATH", f"Refusing to overwrite symlinked {fname}.", exit_code=2)
+                if not p.is_file():
+                    raise RLToolError("ERR_CORRUPT_STATE", f"{fname} exists and is not a regular file.", exit_code=2)
+        if os.path.lexists(state_path):
+            if _is_reparse_or_symlink(state_path):
+                raise RLToolError("ERR_PATH_OUTSIDE_REPO", "Refusing to overwrite symlinked state.json.", exit_code=2)
+            if not state_path.is_file():
+                raise RLToolError("ERR_CORRUPT_STATE", "state.json exists and is not a regular file.", exit_code=2)
+
+    sandbox_obj = _inactive_sandbox_obj()
+    if existing_state is None and rl_dir.is_dir():
+        meta = _read_sandbox_meta(rl_dir)
+        sb_dir = rl_dir / "sandbox"
+        if (
+            meta
+            and meta.get("base_commit")
+            and os.path.lexists(sb_dir)
+            and not _is_reparse_or_symlink(sb_dir)
+            and sb_dir.is_dir()
+        ):
+            sandbox_obj = {
+                "active": True,
+                "lab_id": meta.get("lab_id"),
+                "base_commit": meta.get("base_commit"),
+                "dirty_snapshot": bool(meta.get("dirty_snapshot", False)),
+                "path": SANDBOX_REL_PATH,
+            }
+
+    if _detect_local_git_repo(repo_root):
+        _ensure_git_exclude(repo_root)
+
+    profile_created = False
+    if existing_profile is None:
+        profile = _default_profile_payload()
+        write_json_atomic(profile_path, profile, dir_mode=0o700, file_mode=0o600)
+        profile_created = True
+    else:
+        profile = existing_profile
+
+    mastery_created = False
+    if existing_mastery is None:
+        mastery = _default_mastery_payload()
+        write_json_atomic(mastery_path, mastery, dir_mode=0o700, file_mode=0o600)
+        mastery_created = True
+    else:
+        mastery = existing_mastery
+
+    repo_name = existing_state["repo_name"] if existing_state is not None else repo_root.name
+    prior_mastered = _compute_prior_mastered_concepts(mastery, repo_name)
+
+    if existing_state is None:
+        state = _default_state_payload(
+            repo_name=repo_name,
+            mode=mode if mode is not None else profile["default_mode"],
+            deadline=deadline,
+            sandbox_obj=sandbox_obj,
+            prior_mastered_concepts=prior_mastered,
+        )
+        state_created = True
+    else:
+        state = copy.deepcopy(existing_state)
+        if mode is not None:
+            state["mode"] = mode
+        if deadline is not None:
+            state["deadline"] = deadline
+        state["prior_mastered_concepts"] = prior_mastered
+        state["updated_at"] = _utc_now_iso()
+        state_created = False
+
+    write_json_atomic(state_path, state, dir_mode=0o700, file_mode=0o600)
+
+    return {
+        "action": "init",
+        "repo_name": repo_name,
+        "home_dir": str(resolved_home),
+        "profile_created": profile_created,
+        "mastery_created": mastery_created,
+        "state_created": state_created,
+        "overwritten": bool(overwrite),
+        "prior_mastered_concepts": prior_mastered,
+        "state": state,
+    }
+
+
+def run_state_show(
+    repo_path: Path | str,
+    *,
+    home_dir: Path | str | None = None,
+    today: date | None = None,
+) -> dict[str, Any]:
+    repo_root, rl_dir = _resolve_state_repo(repo_path)
+    resolved_home = _resolve_home_dir(home_dir)
+    effective_today = today if today is not None else datetime.now(timezone.utc).date()
+
+    profile = _load_home_json(resolved_home, "profile.json", _validate_profile_dict)
+    mastery = _load_home_json(resolved_home, "mastery.json", _validate_mastery_dict)
+    state = _load_existing_state(rl_dir)
+
+    repo_name = state["repo_name"] if state is not None else repo_root.name
+    prior_mastered = _compute_prior_mastered_concepts(mastery, repo_name)
+    due_reviews = _compute_due_reviews(mastery, effective_today)
+    mastery_count = len(mastery["concepts"]) if mastery is not None else 0
+
+    if state is not None:
+        state_view = copy.deepcopy(state)
+        state_view["prior_mastered_concepts"] = prior_mastered
+        return {
+            "action": "show",
+            "initialized": True,
+            "repo_name": repo_name,
+            "home_dir": str(resolved_home),
+            "profile": profile,
+            "state": state_view,
+            "prior_mastered_concepts": prior_mastered,
+            "due_reviews": due_reviews,
+            "mastery_count": mastery_count,
+        }
+
+    return {
+        "action": "show",
+        "initialized": False,
+        "repo_name": repo_name,
+        "home_dir": str(resolved_home),
+        "profile": profile,
+        "state": None,
+        "prior_mastered_concepts": prior_mastered,
+        "due_reviews": due_reviews,
+        "mastery_count": mastery_count,
+    }
+
+
+def run_state_update(
+    repo_path: Path | str,
+    *,
+    home_dir: Path | str | None = None,
+    phase: int | str | None = None,
+    active_module: str | None = None,
+    mode: str | None = None,
+    deadline: str | None = None,
+    readiness: float | str | None = None,
+    demo_runnable: bool | str | None = None,
+    run_cmd: str | None = None,
+    add_golden_paths: list[str] | None = None,
+    register_modules: list[str] | None = None,
+    unlock_modules: list[str] | None = None,
+    complete_modules: list[str] | None = None,
+) -> dict[str, Any]:
+    has_any_update = any(
+        val is not None and val != []
+        for val in (
+            phase,
+            active_module,
+            mode,
+            deadline,
+            readiness,
+            demo_runnable,
+            run_cmd,
+            add_golden_paths,
+            register_modules,
+            unlock_modules,
+            complete_modules,
+        )
+    )
+    if not has_any_update:
+        raise RLToolError(
+            "ERR_INVALID_ARGS",
+            "No update flags provided for 'state update'.",
+            exit_code=2,
+        )
+
+    repo_root, rl_dir = _resolve_state_repo(repo_path)
+    resolved_home = _resolve_home_dir(home_dir)
+
+    existing_state = _load_existing_state(rl_dir)
+    if existing_state is None:
+        raise RLToolError(
+            "ERR_INVALID_ARGS",
+            "Repository state is not initialized; run 'state init' first.",
+            exit_code=2,
+        )
+    mastery = _load_home_json(resolved_home, "mastery.json", _validate_mastery_dict)
+
+    state = copy.deepcopy(existing_state)
+
+    if phase is not None:
+        state["current_phase"] = _parse_strict_int_range(phase, "phase", 0, 6)
+    if mode is not None:
+        state["mode"] = _validate_mode(mode)
+    if deadline is not None:
+        state["deadline"] = _validate_deadline(deadline)
+    if readiness is not None:
+        state["readiness_score"] = _parse_unit_float(readiness, "readiness")
+    if demo_runnable is not None:
+        if isinstance(demo_runnable, bool):
+            state["demo_runnable"] = demo_runnable
+        elif isinstance(demo_runnable, str) and demo_runnable.strip().lower() in {"true", "false"}:
+            state["demo_runnable"] = demo_runnable.strip().lower() == "true"
+        else:
+            raise RLToolError(
+                "ERR_SCHEMA_INVALID",
+                f"Invalid --demo-runnable value {demo_runnable!r}; expected 'true' or 'false'.",
+                exit_code=2,
+            )
+    if run_cmd is not None:
+        if not isinstance(run_cmd, str) or "\x00" in run_cmd or "\r" in run_cmd or "\n" in run_cmd:
+            raise RLToolError(
+                "ERR_SCHEMA_INVALID",
+                "--run-cmd must be a single-line string without NUL characters.",
+                exit_code=2,
+            )
+        cleaned_cmd = redact_secrets(run_cmd.strip())
+        if not cleaned_cmd or len(cleaned_cmd) > MAX_RUN_CMD_CHARS:
+            raise RLToolError(
+                "ERR_SCHEMA_INVALID",
+                f"--run-cmd must be non-empty and <= {MAX_RUN_CMD_CHARS} characters.",
+                exit_code=2,
+            )
+        state["run_command"] = cleaned_cmd
+
+    if active_module is not None:
+        state["active_module"] = _validate_module_id(active_module, "active_module")
+
+    if add_golden_paths:
+        gp_list = list(state["golden_paths"])
+        for raw_slug in add_golden_paths:
+            if not isinstance(raw_slug, str) or not GOLDEN_PATH_SLUG_RE.fullmatch(raw_slug):
+                raise RLToolError(
+                    "ERR_SCHEMA_INVALID",
+                    f"Invalid golden path slug {raw_slug!r}.",
+                    exit_code=2,
+                )
+            if raw_slug not in gp_list:
+                if len(gp_list) >= MAX_GOLDEN_PATHS:
+                    raise RLToolError(
+                        "ERR_SCHEMA_INVALID",
+                        f"Cannot exceed {MAX_GOLDEN_PATHS} golden paths.",
+                        exit_code=2,
+                    )
+                gp_list.append(raw_slug)
+        state["golden_paths"] = gp_list
+
+    modules_list = list(state["modules"])
+    modules_by_id: dict[str, dict[str, Any]] = {m["id"]: m for m in modules_list}
+
+    if register_modules:
+        for raw_spec in register_modules:
+            parts = raw_spec.split(":", 2)
+            if len(parts) != 3:
+                raise RLToolError(
+                    "ERR_SCHEMA_INVALID",
+                    f"Invalid --register-module spec {raw_spec!r}; expected 'id:tier:title'.",
+                    exit_code=2,
+                )
+            mod_id_raw, tier_raw, title_raw = parts
+            mod_id = _validate_module_id(mod_id_raw, "module id")
+            tier = _parse_strict_int_range(tier_raw, "module tier", 0, 2)
+            if "\x00" in title_raw or "\r" in title_raw or "\n" in title_raw:
+                raise RLToolError(
+                    "ERR_SCHEMA_INVALID",
+                    "Module title must be a single-line string without NUL characters.",
+                    exit_code=2,
+                )
+            title = redact_secrets(title_raw.strip())
+            if not title or len(title) > MAX_MODULE_TITLE_CHARS:
+                raise RLToolError(
+                    "ERR_SCHEMA_INVALID",
+                    f"Module title must be non-empty and <= {MAX_MODULE_TITLE_CHARS} characters.",
+                    exit_code=2,
+                )
+            if mod_id in modules_by_id:
+                modules_by_id[mod_id]["title"] = title
+                modules_by_id[mod_id]["tier"] = tier
+            else:
+                new_mod = {
+                    "id": mod_id,
+                    "title": title,
+                    "tier": tier,
+                    "status": "locked",
+                    "score": None,
+                }
+                modules_list.append(new_mod)
+                modules_by_id[mod_id] = new_mod
+
+    if unlock_modules:
+        for raw_id in unlock_modules:
+            mod_id = _validate_module_id(raw_id, "module id")
+            if mod_id not in modules_by_id:
+                raise RLToolError(
+                    "ERR_SCHEMA_INVALID",
+                    f"Cannot unlock unknown module {mod_id!r}; register it first.",
+                    exit_code=2,
+                )
+            if modules_by_id[mod_id]["status"] == "locked":
+                modules_by_id[mod_id]["status"] = "unlocked"
+
+    if complete_modules:
+        for raw_spec in complete_modules:
+            parts = raw_spec.split(":", 1)
+            if len(parts) != 2:
+                raise RLToolError(
+                    "ERR_SCHEMA_INVALID",
+                    f"Invalid --complete-module spec {raw_spec!r}; expected 'id:score'.",
+                    exit_code=2,
+                )
+            mod_id_raw, score_raw = parts
+            mod_id = _validate_module_id(mod_id_raw, "module id")
+            if mod_id not in modules_by_id:
+                raise RLToolError(
+                    "ERR_SCHEMA_INVALID",
+                    f"Cannot complete unknown module {mod_id!r}; register it first.",
+                    exit_code=2,
+                )
+            score_val = _parse_unit_float(score_raw, "module score")
+            modules_by_id[mod_id]["status"] = "completed"
+            modules_by_id[mod_id]["score"] = score_val
+
+    state["modules"] = modules_list
+    if mastery is not None:
+        state["prior_mastered_concepts"] = _compute_prior_mastered_concepts(mastery, state["repo_name"])
+    state["updated_at"] = _utc_now_iso()
+
+    write_json_atomic(rl_dir / "state.json", state, dir_mode=0o700, file_mode=0o600)
+    return {
+        "action": "update",
+        "repo_name": state["repo_name"],
+        "state": state,
+    }
+
+
+def run_state_mastery(
+    repo_path: Path | str,
+    *,
+    concept: str,
+    level: int | str,
+    miss: str | None = None,
+    home_dir: Path | str | None = None,
+    today: date | None = None,
+) -> dict[str, Any]:
+    validated_concept = _validate_concept_key(concept)
+    validated_level = _parse_strict_int_range(level, "level", 0, 3)
+
+    cleaned_miss: str | None = None
+    if miss is not None:
+        if not isinstance(miss, str) or "\x00" in miss:
+            raise RLToolError("ERR_INVALID_ARGS", "--miss must be a string without NUL bytes.", exit_code=2)
+        stripped = miss.strip()
+        if not stripped:
+            raise RLToolError("ERR_INVALID_ARGS", "--miss must be non-empty when provided.", exit_code=2)
+        cleaned_miss = redact_secrets(stripped)[:MAX_MISS_NOTE_CHARS]
+
+    repo_root, _ = _resolve_state_repo(repo_path)
+    resolved_home = _resolve_home_dir(home_dir)
+    effective_today = today if today is not None else datetime.now(timezone.utc).date()
+
+    existing_mastery = _load_home_json(resolved_home, "mastery.json", _validate_mastery_dict)
+    mastery = copy.deepcopy(existing_mastery) if existing_mastery is not None else _default_mastery_payload()
+    concepts = mastery["concepts"]
+
+    prev_entry = concepts.get(validated_concept)
+    if prev_entry is None:
+        new_box = 1
+        seen_repos: list[str] = []
+        recent_misses: list[str] = []
+    else:
+        prev_box = prev_entry["leitner_box"]
+        new_box = min(5, prev_box + 1) if validated_level >= 2 else 1
+        seen_repos = list(prev_entry["seen_in_repos"])
+        recent_misses = list(prev_entry["recent_misses"])
+
+    repo_name = repo_root.name
+    if repo_name not in seen_repos:
+        seen_repos.append(repo_name)
+    if len(seen_repos) > MAX_SEEN_IN_REPOS:
+        seen_repos = seen_repos[-MAX_SEEN_IN_REPOS:]
+
+    if cleaned_miss is not None:
+        recent_misses.append(cleaned_miss)
+        if len(recent_misses) > MAX_RECENT_MISSES:
+            recent_misses = recent_misses[-MAX_RECENT_MISSES:]
+
+    next_review = (effective_today + timedelta(days=LEITNER_INTERVAL_DAYS[new_box])).isoformat()
+    entry = {
+        "level": validated_level,
+        "leitner_box": new_box,
+        "next_review": next_review,
+        "seen_in_repos": seen_repos,
+        "recent_misses": recent_misses,
+        "updated_at": _utc_now_iso(),
+    }
+    concepts[validated_concept] = entry
+    write_json_atomic(resolved_home / "mastery.json", mastery, dir_mode=0o700, file_mode=0o600)
+
+    return {
+        "action": "mastery",
+        "concept": validated_concept,
+        "home_dir": str(resolved_home),
+        "entry": entry,
+    }
+
+
 def _build_parser() -> _JSONArgumentParser:
     parser = _JSONArgumentParser(
         prog="rl_tool.py",
@@ -3254,6 +4163,49 @@ def _build_parser() -> _JSONArgumentParser:
     ):
         p_act = sb_sub.add_parser(act, help=desc)
         p_act.add_argument("--repo", required=True, help="Path to target repository.")
+
+    p_state = sub.add_parser(
+        "state",
+        help="Manage global ~/.reverse-learn and per-repo .reverse-learn/state.json.",
+    )
+    st_sub = p_state.add_subparsers(dest="state_action", required=True)
+
+    p_st_init = st_sub.add_parser("init", help="Initialize profile, mastery, and per-repo state.")
+    p_st_init.add_argument("--repo", required=True, help="Path to target repository.")
+    p_st_init.add_argument("--mode", default=None, help="Study mode: standard or cram.")
+    p_st_init.add_argument("--deadline", default=None, help="Optional target deadline (YYYY-MM-DD).")
+    p_st_init.add_argument("--home-dir", default=None, help="Override global state directory.")
+    p_st_init.add_argument("--overwrite", action="store_true", help="Overwrite existing state files.")
+
+    p_st_show = st_sub.add_parser("show", help="Read current state, prior mastered concepts, and due reviews.")
+    p_st_show.add_argument("--repo", required=True, help="Path to target repository.")
+    p_st_show.add_argument("--home-dir", default=None, help="Override global state directory.")
+
+    p_st_update = st_sub.add_parser("update", help="Validate and update per-repo state.json atomically.")
+    p_st_update.add_argument("--repo", required=True, help="Path to target repository.")
+    p_st_update.add_argument("--home-dir", default=None, help="Override global state directory.")
+    p_st_update.add_argument("--phase", default=None, type=str, help="Phase integer 0..6.")
+    p_st_update.add_argument("--active-module", default=None, help="Active module ID.")
+    p_st_update.add_argument("--mode", default=None, help="Study mode: standard or cram.")
+    p_st_update.add_argument("--deadline", default=None, help="Target deadline (YYYY-MM-DD).")
+    p_st_update.add_argument("--readiness", default=None, type=str, help="Readiness float 0.0..1.0.")
+    p_st_update.add_argument("--demo-runnable", default=None, help="true or false.")
+    p_st_update.add_argument("--run-cmd", default=None, help="Demo run command string.")
+    p_st_update.add_argument("--add-golden-path", action="append", default=None, help="Golden path slug (repeatable).")
+    p_st_update.add_argument(
+        "--register-module", action="append", default=None, help="Module spec id:tier:title (repeatable)."
+    )
+    p_st_update.add_argument("--unlock-module", action="append", default=None, help="Module ID to unlock (repeatable).")
+    p_st_update.add_argument(
+        "--complete-module", action="append", default=None, help="Module completion spec id:score (repeatable)."
+    )
+
+    p_st_mastery = st_sub.add_parser("mastery", help="Record Leitner mastery event in global mastery.json.")
+    p_st_mastery.add_argument("--repo", required=True, help="Path to target repository.")
+    p_st_mastery.add_argument("--concept", required=True, help="Concept key matching domain.slug.")
+    p_st_mastery.add_argument("--level", required=True, type=str, help="Mastery level integer 0..3.")
+    p_st_mastery.add_argument("--miss", default=None, help="Optional miss note (redacted and capped to 200 chars).")
+    p_st_mastery.add_argument("--home-dir", default=None, help="Override global state directory.")
     return parser
 
 
@@ -3303,6 +4255,51 @@ def main(argv: list[str] | None = None) -> int:
                 data = run_sandbox_remove(args.repo)
             else:
                 raise RLToolError("ERR_INVALID_ARGS", f"Unknown sandbox action: {sb_action}", exit_code=2)
+            _emit({"ok": True, "command": command, "data": data})
+            return 0
+        if command == "state":
+            if not args.repo or not args.repo.strip():
+                raise RLToolError("ERR_INVALID_ARGS", "Repository path must be non-empty.", exit_code=2)
+            st_action = args.state_action
+            if st_action == "init":
+                data = run_state_init(
+                    args.repo,
+                    mode=args.mode,
+                    deadline=args.deadline,
+                    home_dir=args.home_dir,
+                    overwrite=bool(args.overwrite),
+                )
+            elif st_action == "show":
+                data = run_state_show(
+                    args.repo,
+                    home_dir=args.home_dir,
+                )
+            elif st_action == "update":
+                data = run_state_update(
+                    args.repo,
+                    home_dir=args.home_dir,
+                    phase=args.phase,
+                    active_module=args.active_module,
+                    mode=args.mode,
+                    deadline=args.deadline,
+                    readiness=args.readiness,
+                    demo_runnable=args.demo_runnable,
+                    run_cmd=args.run_cmd,
+                    add_golden_paths=args.add_golden_path,
+                    register_modules=args.register_module,
+                    unlock_modules=args.unlock_module,
+                    complete_modules=args.complete_module,
+                )
+            elif st_action == "mastery":
+                data = run_state_mastery(
+                    args.repo,
+                    concept=args.concept,
+                    level=args.level,
+                    miss=args.miss,
+                    home_dir=args.home_dir,
+                )
+            else:
+                raise RLToolError("ERR_INVALID_ARGS", f"Unknown state action: {st_action}", exit_code=2)
             _emit({"ok": True, "command": command, "data": data})
             return 0
         raise RLToolError("ERR_INVALID_ARGS", f"Unknown command: {command}", exit_code=2)

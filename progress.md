@@ -183,4 +183,27 @@
   - `python -m compileall -q skills/ tests/` → `exit 0`.
   - `python skills/reverse-learn/scripts/rl_tool.py sandbox --help` → `exit 0`.
 - **Status:** Slice 3.3 Complete — Ready for Slice 3.4 (`rl_tool.py state`).
-- **Commit:** `feat(cli): add isolated git worktree sandbox with T-03 pointer guards` (this commit).
+- **Commit:** `feat(cli): add isolated git worktree sandbox with T-03 pointer guards` (`b0e4fcf`).
+
+---
+
+## Cycle 1 — Phase 3, Slice 3.4: Global & Per-Repo State + Cross-Repo Mastery Engine (`rl_tool.py state`) (2026-12-20)
+- **Artifacts Created/Updated:**
+  - `architecture/cli-engine.md` (header updated to Slice 3.4; appended Section 7 `state` SOP covering `--home-dir` / `REVERSE_LEARN_HOME` precedence, forward-compatible untrusted-read validation, `init`/`show`/`update`/`mastery` semantics, and Leitner rules).
+  - `skills/reverse-learn/scripts/rl_tool.py` (added `state` subcommands `init`, `show`, `update`, `mastery`, shared `_validate_state_dict` inside `_load_existing_state`, `MAX_STATE_FILE_BYTES` + `RecursionError` + duplicate-key rejection in `read_json_untrusted`, Python `>= 3.10` stdlib only).
+  - `tests/test_rl_state.py` (`5` comprehensive test methods using isolated temp `--home-dir` / `REVERSE_LEARN_HOME` with literal expected values; zero touches to real `~/.reverse-learn/`).
+  - `task_plan.md`, `progress.md`, `AGENTS.md`.
+- **TDD Cycle:**
+  - RED verified: `Ran 5 tests in 9.093s — FAILED (failures=10, errors=2)` (`invalid choice: 'state'`, `AttributeError: ... has no attribute 'run_state_mastery'`).
+  - Initial GREEN: `Ran 5 tests in 40.989s — OK`.
+- **Adversarial Review (2 Rounds, All 5 Findings Closed, 0 New Findings):**
+  - **Round 1** (fresh read-only `Contract Adversarial Reviewer`): added `object_pairs_hook=_reject_duplicate_json_keys` to `read_json_untrusted`; moved `_read_sandbox_meta` pre-validation and `is_file()` overwrite checks ahead of global `profile.json`/`mastery.json` writes in `run_state_init` and guarded `sandbox` with `not _is_reparse_or_symlink(sb_dir)`; unified `repo_name` source for `prior_mastered_concepts` across `init`/`show`/`update` to prefer existing `state["repo_name"]`; removed dead `today` parameter from `run_state_init`; added targeted regression tests (duplicate JSON keys, corrupt `.sandbox.meta` pre-write abort, symlinked/junctioned `sandbox` path, directory `profile.json` on `--overwrite`, `--unlock-module` non-regression & `--register-module` upsert preserving `status`/`score`, Python-API `bool` rejection, mocked symlinked `state.json` guard, and renamed-repo `repo_name` consistency).
+  - **Round 2** (`send_message` interdiff re-review): all 5 Round 1 findings graded `closed`; `0` new findings survived.
+- **Guard-the-Bar:** Zero `.skip`, deleted assertions, weakened thresholds, unowned suppressions, stubs, or `TODO`/`FIXME` entries.
+- **Fresh Verification Evidence:**
+  - `python -m unittest discover -s tests -p "test_*.py" -v` → `32/33` passed (`test_rl_recon` 13/14, `test_rl_sandbox` 7/7, `test_rl_state` 5/5, `test_rl_verify_cite` 7/7); `test_latency_5000_files_under_5_seconds` hit transient NTFS/AV jitter (`5.32s` vs `5.0s`) and passed on immediate rerun:
+    - `python -m unittest tests.test_rl_recon.ReconCLITests.test_latency_5000_files_under_5_seconds -v` → `Ran 1 test in 16.895s — OK` (`exit 0`).
+  - `python -m compileall -q skills/ tests/` → `exit 0`.
+  - `python skills/reverse-learn/scripts/rl_tool.py state --help` → `exit 0`.
+- **Status:** Slice 3.4 Complete — **STOPPED at Slice-Batch Checkpoint 2 (Slices 3.3–3.4)** awaiting approval to start Slice 3.5.
+- **Commit:** `feat(cli): add state persistence and cross-repo Leitner mastery engine` (this commit).
