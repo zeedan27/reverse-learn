@@ -504,4 +504,47 @@
   - **`Local Checks`: `PASS`** (Windows host, `Python 3.14.2`, `Git 2.52.0.windows.1`, full + fast quality gates, `.skill` bundle, static hygiene).
   - **`Target Acceptance`: `NOT PERFORMED`** (Phase 5 GitHub Actions `ubuntu-latest` + `windows-latest` CI, global skill installation, and **Co-Pilot Live Verification** on a real portfolio repo pending).
 - **Status:** Phase 4 Complete — **STOPPED at Phase 4 Checkpoint** awaiting explicit user sign-off before reading Phase 5 skills and expanding Phase 5.
-- **Commit:** `test(cli): adopt in-process CLI seams for fast-check speed, close redaction parity, and complete Phase 4` (this commit).
+- **Commit:** `test(cli): adopt in-process CLI seams for fast-check speed, close redaction parity, and complete Phase 4` (`fb13bb8`).
+
+---
+
+## Cycle 1 — Phase 5 Plan Expansion (2026-12-21)
+- **Phase 4 Sign-Off:** User accepted Phase 4 Complete and requested `/scope Phase 5 Plan Expansion (Stop)`.
+- **Required Phase 5 Skills & References Read in Full Before Planning:**
+  - `scope/SKILL.md`, `references/caching-and-scaling.md`, `references/skills-and-safety.md` (Deploy Rule, Platform Packs, MCP Posture), `references/review-and-quality.md`, `references/ai-and-agents.md`, `requesting-code-review/SKILL.md` (+ `code-reviewer.md`), `verification-before-completion/SKILL.md`, and `.agents/skills/skill-creator/SKILL.md`.
+  - Confirmed Layer 5/6 cloud Platform Packs (Vercel, Render, Railway, Fly.io, Cloudflare, Cloud Run, IaC) and infrastructure MCPs are `N/A` (Layer 5 is `Lite` Git/installer/zip distribution; Layer 6 is `Deferred`; Layer 7 is `Required` pinned GitHub Actions CI).
+- **Plan Updates:**
+  - Expanded **Phase 5: Execution** in `task_plan.md` into `5.1`–`5.6`:
+    - `5.1`: Update `architecture/tooling-and-ci.md` SOP + author 40-char SHA-pinned `.github/workflows/ci.yml` (`ubuntu-latest` + `windows-latest`, Python `3.10` & `3.13`, stdlib-only check, canonical `python tools/check.py`, `.skill` packaging check, and `tools/install.py --mode copy --verify` + `--uninstall`).
+    - `5.2`: Gate 2 local verification — canonical `tools/check.py` (full + fast), secret & full git-history scan, supply-chain/stdlib audit, `T-01..T-07` & AI guardrails re-check, live standalone OS-subprocess negative-path observability proofs (`.tmp/gate2-smoke/`), `.skill` & installer smoke/rollback tests, and explicit `Deferred` / `N/A` cloud/web Gate 2 matrix mapped to `findings.md` §3.3.
+    - `5.3`: Fresh read-only Pre-Gate 2 Adversarial Review + Blind Pass (`requesting-code-review` + `references/review-and-quality.md`).
+    - `5.4`: Ask-First Deploy Rule gate — optional user-approved GitHub remote push & live cross-OS CI verification + user-approved global skill installation (`tools/install.py --verify`).
+    - `5.5`: **Co-Pilot Live Verification** checklist (live host skill discovery + real portfolio repo Phase `00` + `01` smoke test + post-deploy rollback test), recording `Local Checks` separately from `Target Acceptance`.
+    - `5.6`: Finalize `architecture/maintenance.md` (install/update runbook, cross-host matrix, post-deploy rollback & numeric criteria, secret/MCP posture, synchronized Deferred triggers & Backlog), sync `AGENTS.md`, recommend `/learn`, and stop for Gate 2 sign-off.
+  - Updated `AGENTS.md` `Current Cycle & Phase`.
+- **Hard Halt Respected:** Zero edits made to `.github/`, `skills/`, `tools/`, `tests/`, or `architecture/`; zero remote pushes or global skill installs executed.
+- **Status:** **Stopped at Phase 5 Plan Expansion** awaiting explicit user approval to begin Phase 5 (`5.1`–`5.3` local CI + Gate 2 verification, followed by Ask-First `5.4`–`5.6`).
+
+---
+
+## Cycle 1 — Phase 5, Slice 5.1: Pinned Cross-OS GitHub Actions CI & Packaging SOP (2026-12-21)
+- **Artifacts Created/Updated:**
+  - `architecture/tooling-and-ci.md` (header updated to Phase 5, Slice 5.1; appended Section 3 `CI/CD Workflow & Release Packaging Contract` before writing workflow YAML).
+  - `.github/workflows/ci.yml` (new — triggers `push` on `main`/`master`, `pull_request`, `workflow_dispatch`; top-level `permissions: contents: read`; `concurrency` cancel-in-progress; `timeout-minutes: 15`; `ubuntu-latest` + `windows-latest` × Python `3.10` & `3.13` matrix).
+  - `task_plan.md` (checked off `5.1`), `progress.md`, `AGENTS.md`.
+- **Verified Live 40-Char Action SHAs (`gh api`):**
+  - `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` (`v7.0.1`, direct commit object)
+  - `actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` (`v7.1.0`, direct commit object)
+  - Pinned dev-only validator dependency: `PyYAML==6.0.3` (matches locally verified version; installed *after* the pre-install AST stdlib-only check).
+- **Self-Anneal Catch During Local Python `3.10` Simulation:**
+  - Simulating `sys.stdlib_module_names - {'tomllib'}` caught `skills/reverse-learn/scripts/rl_tool.py:29: import tomllib` (which is Python `3.11+` stdlib guarded by `try/except ImportError`). Added `optional_stdlib = {"tomllib"}` to the pre-install AST check and documented it in `architecture/tooling-and-ci.md` §3.3 so Python `3.10` CI legs pass cleanly.
+- **Fresh Local Verification Evidence:**
+  - YAML syntax + 40-char SHA pinning + no-BOM check → `CI_YAML_AND_SHA_OK 2` (`exit 0`).
+  - Pre-install AST stdlib check (current + simulated Python `3.10`) → `0` third-party violations.
+  - `python tools/check.py` (full mode, `16s`) → `exit 0` (`ok: true`, `quick_validate: "passed"`, `files_checked: 18`, `eval_count: 6`, `links_checked: 76`, `compileall` clean, `modules_run: 9`).
+  - `PYTHONPATH=.agents/skills/skill-creator PYTHONUTF8=1 python -m scripts.package_skill skills/reverse-learn .tmp/dist` → `PACKAGE_SKILL_OK count=17` (`evals/` & `__pycache__/` excluded; `.tmp/dist` cleaned up).
+  - `python tools/install.py --mode copy --dest-root .tmp/ci-install --verify` + `--uninstall` → `INSTALLER_VERIFY_AND_ROLLBACK_OK` (`exit 0` both; source intact; `.tmp/ci-install` cleaned up).
+- **Verification Split:**
+  - **`Local Checks`: `PASS`** (Windows host, `Python 3.14.2`, CI steps mirrored locally).
+  - **`Target Acceptance`: `NOT PERFORMED`** (live GitHub Actions `ubuntu-latest` + `windows-latest` run deferred until Ask-First Step `5.4a`).
+- **Status:** Slice 5.1 Complete — Ready for Slice 5.2 (Production Readiness Gate 2 Verification).

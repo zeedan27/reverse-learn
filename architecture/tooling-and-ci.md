@@ -1,6 +1,6 @@
 # Tooling & CI SOP (`tools/check.py`, `tools/install.py`)
 
-> **Status:** Active (Cycle 1 — Phase 4, Slice 4.5 Polished).
+> **Status:** Active (Cycle 1 — Phase 5, Slice 5.1 CI/CD).
 > **Contract Authority:** [schemas.md](./schemas.md) §§1.1–1.2, 2.1–2.2, 2.5, and `REQ-07`.
 
 ## 1. Canonical Quality Gate (`tools/check.py`)
@@ -124,3 +124,38 @@
    - Confirms `dest_path` resolves to a directory, `dest_path / "SKILL.md"` passes frontmatter validation, `dest_path / "scripts"` and `dest_path / "scripts" / "rl_tool.py"` exist as regular non-reparse entries, and `[sys.executable, "-B", str(rl_tool), "--help"]` (`shell=False`, `cwd=str(dest_path)`, `timeout=15`, `PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`, `PYTHONDONTWRITEBYTECODE=1`) exits `0`.
    - In `--mode copy`, additionally confirms `dest_path / "evals"` is absent and zero `__pycache__` directories exist under `dest_path`.
    - Captured OS/subprocess error snippets are truncated to `<= 4,000` chars and secret-redacted before entering JSON output.
+
+---
+
+## 3. CI/CD Workflow & Release Packaging Contract (`.github/workflows/ci.yml`)
+
+### 3.1 Triggers, Permissions & Supply-Chain Pinning
+- **Triggers:** `push` on `main` and `master`, `pull_request`, and manual `workflow_dispatch`.
+- **Least-Privilege Permissions:** Top-level `permissions: contents: read` (zero write scopes, zero secret access).
+- **Concurrency:** Group by `${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: true` so superseded branch pushes never waste runner minutes.
+- **40-Char Commit SHA Pinning Policy:** Every third-party GitHub Action is pinned to a verified full 40-char commit SHA resolved live via `gh api` (never floating `@v*`, `@main`, or `@latest` tags):
+  - `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` (`v7.0.1`)
+  - `actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` (`v7.1.0`)
+- **Job Timeout:** Explicit `timeout-minutes: 15` per matrix leg.
+
+### 3.2 Cross-OS & Python Compatibility Matrix
+- **Matrix (`fail-fast: false`):**
+  - `os: [ubuntu-latest, windows-latest]`
+  - `python-version: ["3.10", "3.13"]`
+- **Purpose:** Proves minimum Python `3.10` stdlib compatibility (including the `tomllib`-absent TOML fallback and `datetime.timezone.utc` in `rl_tool.py`) alongside modern Python `3.13` across POSIX and Windows NTFS/Git (`git worktree`, path containment, UTF-8 encoding).
+
+### 3.3 Required CI Verification Steps (Deterministic Parity)
+1. **Pre-Install Stdlib-Only Runtime Check:** Before installing any pip package, parse every `.py` file under `skills/`, `tools/`, and `tests/` with Python `ast` and assert that every non-relative top-level import is in `sys.stdlib_module_names`, the version-guarded Python `3.11+` stdlib set (`{"tomllib"}`, wrapped in `try/except ImportError`), or an internal repo module (`rl_tool`, `check`, `install`, `tests`, `tools`, `skills`). Fails loudly if any third-party runtime dependency is introduced.
+2. **Pinned Dev-Only Validator Dependency:** Install `PyYAML==6.0.3` solely for `.agents/skills/skill-creator/scripts/quick_validate.py` and `package_skill.py` so `quick_validate` executes as `"passed"` (never `"skipped"`).
+3. **Canonical Quality Gate & Bytecode Compile:**
+   - Run `python tools/check.py` (full mode, uncontended 5,000-file `recon` latency benchmark included) with `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8`, verifying `exit 0`, `"ok": true`, and `data.checks.frontmatter.quick_validate == "passed"`.
+   - Run `python -m compileall -q skills/ tools/ tests/`.
+4. **Release `.skill` Bundle Packaging Check:**
+   - Run `PYTHONPATH=.agents/skills/skill-creator PYTHONUTF8=1 python -m scripts.package_skill skills/reverse-learn .tmp/dist`.
+   - Inspect `.tmp/dist/reverse-learn.skill` with `zipfile.ZipFile`, asserting exact `17` runtime entries (including `SKILL.md` and `scripts/rl_tool.py`) with `evals/` and `__pycache__/` excluded, then remove `.tmp/dist`.
+5. **Cross-OS Installer Verification & Rollback Check:**
+   - Run `python tools/install.py --mode copy --dest-root .tmp/ci-install --verify` (`exit 0`).
+   - Run `python tools/install.py --uninstall --dest-root .tmp/ci-install` (`exit 0`), confirm source `skills/reverse-learn/SKILL.md` remains intact, and remove `.tmp/ci-install`.
+
+### 3.4 Merge Enforcement
+- Feature-branch pull requests into `main`/`master` must require all 4 matrix legs (`ubuntu-latest`/`windows-latest` × Python `3.10`/`3.13`) to pass green before merge.
