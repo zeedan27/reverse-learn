@@ -159,4 +159,28 @@
   - `python -m compileall -q skills/ tests/` → `exit 0`.
   - `python skills/reverse-learn/scripts/rl_tool.py verify-cite --help` → `exit 0`.
 - **Status:** Slice 3.2 Complete — **STOPPED at Slice-Batch Checkpoint 1 (Slices 3.1–3.2)** awaiting approval to start Slice 3.3.
-- **Commit:** `feat(cli): add deterministic verify-cite verifier and sync audit schema flags` (this commit).
+- **Commit:** `feat(cli): add deterministic verify-cite verifier and sync audit schema flags` (`f4a7dae`).
+
+---
+
+## Cycle 1 — Phase 3, Slice 3.3: Isolated Git Worktree Sandbox (`rl_tool.py sandbox`) (2026-12-20)
+- **Artifacts Created/Updated:**
+  - `architecture/cli-engine.md` (header updated to Slice 3.3; appended Section 6 `sandbox` SOP synced with Round 1–2 hardening).
+  - `skills/reverse-learn/scripts/rl_tool.py` (`sandbox` subcommands `create`, `status`, `reset`, `remove`, Python `>= 3.10` stdlib only).
+  - `tests/test_rl_sandbox.py` (`7` test methods covering clean lifecycle, `REQ-04` dirty snapshot, `REQ-05` non-git/unborn-HEAD zero mutations, `T-03` worktree-pointer guards, `T-02` `--copy-env` & `T-04` `--lab-id`, `state.json` sync, `INV-03` timeout/`shell=False`/`cwd`, and Round 1–2 regressions).
+  - `task_plan.md`, `progress.md`, `AGENTS.md`.
+- **Two-Way-Door Ruling:**
+  - `Ruling:` Store sandbox metadata (`schema_version: 1`, `lab_id`, `base_commit`, `dirty_snapshot`, `copied_env_files`, `updated_at`) in `<repo>/.reverse-learn/.sandbox.meta` — *why:* persists `base_commit`/`lab_id`/`copied_env_files` across `create -> status -> reset -> remove` even when `state.json` does not exist yet, while the `.meta` extension prevents `verify-cite` `.md`/`.json` directory scans from touching it — *cost if wrong:* low (internal file removed on `sandbox remove`, easy to fold into `state.json` later if `state init` becomes mandatory).
+- **TDD Cycle:**
+  - RED verified: `5` failures (`invalid choice: 'sandbox'`) + `1` passing (`test_inv03_run_git_timeout_and_shell_false` against existing `run_git`).
+  - Initial GREEN: `26/27` passed; fixed Windows `core.autocrlf` CRLF normalization on sandbox checkout assertions in `test_req04_dirty_working_tree_snapshot_preserves_parent` (keeping parent assertions strict byte-for-byte) → `6/6` sandbox tests OK.
+- **Adversarial & Blind Review (2 Rounds, All Findings Closed):**
+  - **Round 1** (fresh `Contract Adversarial Reviewer` + `Blind Code Reviewer`): made `git stash create` non-zero/unexpected output fail loudly (`ERR_GIT_FAILED`, `exit 3`), made `_read_sandbox_meta` fail loudly on symlink (`ERR_PATH_OUTSIDE_REPO`) and corrupt/non-regular file (`ERR_CORRUPT_STATE`), removed silent `reset` fallback to moved sandbox `HEAD`, added Layer B direct-child check and mutual `<gitdir>/gitdir` back-pointer verification (`T-03`), moved `state.json` pre-validation before any deletion in `run_sandbox_remove`, switched `status` to `git status --porcelain=v1 -z` (with 64 KB truncation rejection for both `status` and `worktree list`), added rollback cleanup for `_copy_repo_env_files` and conditional `.sandbox.meta` cleanup in `run_sandbox_create`, reused `_norm_path` across call sites, eliminated silent `if _create_dir_link(...)` skips and dead `head_sha` assignment, and added targeted regression tests (updating Windows readonly `.git` unlink and NTFS `>` filename handling).
+  - **Round 2** (`Round 2 Interdiff Reviewer`): confirmed all Round 1 items clean; closed 2 surgical findings (`_copy_repo_env_files` now appends `name` immediately after `os.open` so partial write failures clean up; `_load_existing_state` checks `state_path.is_file()` and raises `ERR_CORRUPT_STATE` on non-regular files) plus regression tests for corrupt `state.json` on absent-sandbox `remove` and mid-copy `os.write` cleanup.
+- **Fresh Verification Evidence:**
+  - `python -m unittest discover -s tests -p "test_*.py" -v` → `Ran 28 tests in 50.975s` — `OK` (`exit 0`, includes 5,000-file `<= 5.0s` latency benchmark).
+  - `RL_FAST_CHECK=1 python -m unittest discover -s tests -p "test_*.py" -v` → `Ran 28 tests in 48.248s` — `OK (skipped=1)` (`exit 0`).
+  - `python -m compileall -q skills/ tests/` → `exit 0`.
+  - `python skills/reverse-learn/scripts/rl_tool.py sandbox --help` → `exit 0`.
+- **Status:** Slice 3.3 Complete — Ready for Slice 3.4 (`rl_tool.py state`).
+- **Commit:** `feat(cli): add isolated git worktree sandbox with T-03 pointer guards` (this commit).

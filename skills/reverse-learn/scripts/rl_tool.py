@@ -2397,6 +2397,814 @@ def _emit(payload: dict[str, Any]) -> None:
     sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
 
+SANDBOX_REL_PATH = ".reverse-learn/sandbox"
+SANDBOX_META_NAME = ".sandbox.meta"
+LAB_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", re.ASCII)
+GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{40,64}$", re.ASCII)
+ENV_COPY_NAME_RE = re.compile(r"^\.env(?:\.[A-Za-z0-9_.-]+)?$", re.ASCII)
+MAX_GITDIR_POINTER_BYTES = 4_096
+
+
+def _norm_path(path: Path) -> str:
+    return os.path.normcase(str(path.resolve()))
+
+
+def _validate_lab_id(lab_id: str | None) -> str | None:
+    if lab_id is None:
+        return None
+    if not isinstance(lab_id, str) or not LAB_ID_RE.fullmatch(lab_id):
+        raise RLToolError(
+            "ERR_INVALID_ARGS",
+            "Invalid --lab-id: must match ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$.",
+            exit_code=2,
+        )
+    return lab_id
+
+
+def _is_valid_env_copy_name(name: str) -> bool:
+    if not isinstance(name, str) or not ENV_COPY_NAME_RE.fullmatch(name):
+        return False
+    if name.lower() in ENV_EXAMPLE_NAMES:
+        return False
+    if "/" in name or "\\" in name or ":" in name or "\x00" in name:
+        return False
+    if name in {".", ".."} or name.endswith((".", " ")):
+        return False
+    return not WINDOWS_RESERVED_RE.match(name)
+
+
+def _resolve_sandbox_repo(repo_path: Path | str) -> tuple[Path, Path, Path]:
+    raw_repo = str(repo_path)
+    if not raw_repo.strip():
+        raise RLToolError("ERR_INVALID_ARGS", "Repository path must be non-empty.", exit_code=2)
+    repo_p = Path(raw_repo)
+    if not repo_p.exists() or not repo_p.is_dir():
+        raise RLToolError(
+            "ERR_REPO_NOT_FOUND",
+            f"Repository directory not found: {repo_p}",
+            exit_code=3,
+        )
+    try:
+        repo_root = repo_p.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise RLToolError("ERR_REPO_NOT_FOUND", f"Invalid repository root: {exc}", exit_code=3) from exc
+
+    rl_dir = repo_root / ".reverse-learn"
+    if os.path.lexists(rl_dir):
+        if _is_reparse_or_symlink(rl_dir):
+            raise RLToolError(
+                "ERR_PATH_OUTSIDE_REPO",
+                "Refusing to operate inside symlinked or junctioned .reverse-learn directory.",
+                exit_code=2,
+            )
+        if not rl_dir.is_dir():
+            raise RLToolError(
+                "ERR_SANDBOX_INVALID",
+                ".reverse-learn exists and is not a directory.",
+                exit_code=3,
+            )
+
+    sandbox_dir = rl_dir / "sandbox"
+    return repo_root, rl_dir, sandbox_dir
+
+
+def _require_git_repo(repo_root: Path) -> None:
+    if not _detect_local_git_repo(repo_root):
+        raise RLToolError(
+            "ERR_NOT_GIT_REPO",
+            f"Directory is not the root of a local git repository: {repo_root.name}",
+            exit_code=3,
+        )
+
+
+def _get_git_common_dir(repo_root: Path) -> Path:
+    rc, stdout, stderr = run_git(
+        repo_root,
+        ["rev-parse", "--git-common-dir"],
+        check=False,
+    )
+    if rc != 0 or not stdout.strip():
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            f"Unable to determine git common directory: {stderr.strip()}",
+            exit_code=3,
+        )
+    raw = stdout.strip()
+    common = Path(raw)
+    if not common.is_absolute():
+        common = repo_root / common
+    try:
+        return common.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            f"Cannot resolve git common directory: {exc}",
+            exit_code=3,
+        ) from exc
+
+
+def _list_registered_worktrees(repo_root: Path) -> list[Path]:
+    """Parse `git worktree list --porcelain` (compatible with Git >= 2.25)."""
+    rc, stdout, stderr = run_git(
+        repo_root,
+        ["-c", "core.quotepath=false", "worktree", "list", "--porcelain"],
+        check=False,
+    )
+    if rc != 0:
+        raise RLToolError(
+            "ERR_GIT_FAILED",
+            f"Failed to list git worktrees: {stderr.strip()}",
+            exit_code=3,
+        )
+    if stdout.endswith(TRUNCATION_MARKER):
+        raise RLToolError(
+            "ERR_GIT_FAILED",
+            "git worktree list output exceeded 64 KB cap and was truncated.",
+            exit_code=3,
+        )
+    worktrees: list[Path] = []
+    for line in stdout.splitlines():
+        if line.startswith("worktree "):
+            wt_raw = line[len("worktree ") :]
+            if wt_raw:
+                try:
+                    worktrees.append(Path(wt_raw).resolve())
+                except (OSError, RuntimeError):
+                    continue
+    return worktrees
+
+
+def _verify_valid_sandbox_worktree(repo_root: Path, sandbox_dir: Path) -> None:
+    """Enforce T-03 three-layer worktree-pointer guard before reset/remove/active status."""
+    expected_sandbox = repo_root.resolve() / ".reverse-learn" / "sandbox"
+
+    # Layer A: Path & Reparse
+    if not os.path.lexists(sandbox_dir):
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Sandbox directory does not exist.",
+            exit_code=3,
+        )
+    if _is_reparse_or_symlink(sandbox_dir) or not sandbox_dir.is_dir():
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Sandbox path is not a regular directory (symlink/junction or non-dir rejected).",
+            exit_code=3,
+        )
+    try:
+        resolved_sandbox = sandbox_dir.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            f"Cannot resolve sandbox path: {exc}",
+            exit_code=3,
+        ) from exc
+    if _norm_path(resolved_sandbox) != _norm_path(expected_sandbox):
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Sandbox path does not resolve strictly to <repo>/.reverse-learn/sandbox.",
+            exit_code=3,
+        )
+
+    # Layer B: .git Regular Pointer File inside <git-common-dir>/worktrees/
+    dot_git = sandbox_dir / ".git"
+    if not os.path.lexists(dot_git) or _is_reparse_or_symlink(dot_git):
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Sandbox .git pointer file is missing or is a symlink/reparse point.",
+            exit_code=3,
+        )
+    try:
+        st = os.lstat(dot_git)
+    except OSError as exc:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            f"Cannot stat sandbox .git pointer file: {exc}",
+            exit_code=3,
+        ) from exc
+    if not stat.S_ISREG(st.st_mode):
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Sandbox .git must be a regular worktree pointer file, not a directory.",
+            exit_code=3,
+        )
+    if st.st_size > MAX_GITDIR_POINTER_BYTES:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Sandbox .git pointer file exceeds size bound.",
+            exit_code=3,
+        )
+    try:
+        raw_ptr = dot_git.read_bytes()
+    except OSError as exc:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            f"Cannot read sandbox .git pointer file: {exc}",
+            exit_code=3,
+        ) from exc
+    if b"\x00" in raw_ptr:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Sandbox .git pointer file contains NUL byte.",
+            exit_code=3,
+        )
+    try:
+        ptr_text = raw_ptr.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Sandbox .git pointer file is not valid UTF-8.",
+            exit_code=3,
+        ) from exc
+
+    first_line = next((ln.strip() for ln in ptr_text.splitlines() if ln.strip()), "")
+    if not first_line.startswith("gitdir:"):
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Sandbox .git pointer file does not start with 'gitdir:'.",
+            exit_code=3,
+        )
+    gitdir_raw = first_line[len("gitdir:") :].strip()
+    if not gitdir_raw:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Sandbox .git pointer file has empty gitdir target.",
+            exit_code=3,
+        )
+    gitdir_path = Path(gitdir_raw)
+    if not gitdir_path.is_absolute():
+        gitdir_path = sandbox_dir / gitdir_path
+    try:
+        resolved_gitdir = gitdir_path.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            f"Cannot resolve sandbox gitdir target: {exc}",
+            exit_code=3,
+        ) from exc
+
+    common_dir = _get_git_common_dir(repo_root)
+    worktrees_root = (common_dir / "worktrees").resolve()
+    if (
+        not resolved_gitdir.is_dir()
+        or _norm_path(resolved_gitdir.parent) != _norm_path(worktrees_root)
+    ):
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Sandbox gitdir target is not a direct child directory inside <git-common-dir>/worktrees/.",
+            exit_code=3,
+        )
+
+    # Mutual back-pointer check: <resolved_gitdir>/gitdir must point back to sandbox/.git (T-03).
+    back_ptr_file = resolved_gitdir / "gitdir"
+    if not os.path.lexists(back_ptr_file) or _is_reparse_or_symlink(back_ptr_file):
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Worktree back-pointer file (<gitdir>/gitdir) is missing or a symlink.",
+            exit_code=3,
+        )
+    try:
+        back_st = os.lstat(back_ptr_file)
+        if not stat.S_ISREG(back_st.st_mode) or back_st.st_size > MAX_GITDIR_POINTER_BYTES:
+            raise RLToolError(
+                "ERR_SANDBOX_INVALID",
+                "Worktree back-pointer file (<gitdir>/gitdir) is invalid.",
+                exit_code=3,
+            )
+        back_raw = back_ptr_file.read_bytes()
+    except OSError as exc:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            f"Cannot read worktree back-pointer file: {exc}",
+            exit_code=3,
+        ) from exc
+    if b"\x00" in back_raw:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Worktree back-pointer file contains NUL byte.",
+            exit_code=3,
+        )
+    try:
+        back_text = next((ln.strip() for ln in back_raw.decode("utf-8").splitlines() if ln.strip()), "")
+    except UnicodeDecodeError as exc:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Worktree back-pointer file is not valid UTF-8.",
+            exit_code=3,
+        ) from exc
+    if not back_text:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Worktree back-pointer file is empty.",
+            exit_code=3,
+        )
+    back_path = Path(back_text)
+    if not back_path.is_absolute():
+        back_path = resolved_gitdir / back_path
+    try:
+        if _norm_path(back_path) != _norm_path(resolved_sandbox / ".git"):
+            raise RLToolError(
+                "ERR_SANDBOX_INVALID",
+                "Worktree back-pointer (<gitdir>/gitdir) does not match sandbox .git file.",
+                exit_code=3,
+            )
+    except (OSError, RuntimeError) as exc:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            f"Cannot resolve worktree back-pointer: {exc}",
+            exit_code=3,
+        ) from exc
+
+    # Layer C: Registered Linked Worktree (index >= 1, distinct from main worktree)
+    registered = _list_registered_worktrees(repo_root)
+    norm_sandbox = _norm_path(resolved_sandbox)
+    norm_root = _norm_path(repo_root)
+    if norm_sandbox == norm_root:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Sandbox path resolves to the main repository root.",
+            exit_code=3,
+        )
+    linked_norms = {_norm_path(wt) for wt in registered[1:]}
+    if norm_sandbox not in linked_norms:
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Sandbox directory is not registered as a linked git worktree of this repository.",
+            exit_code=3,
+        )
+
+
+def _read_sandbox_meta(rl_dir: Path) -> dict[str, Any] | None:
+    meta_path = rl_dir / SANDBOX_META_NAME
+    if not os.path.lexists(meta_path):
+        return None
+    if _is_reparse_or_symlink(meta_path):
+        raise RLToolError(
+            "ERR_PATH_OUTSIDE_REPO",
+            "Refusing to read symlinked or junctioned .sandbox.meta file.",
+            exit_code=2,
+        )
+    if not meta_path.is_file():
+        raise RLToolError(
+            "ERR_CORRUPT_STATE",
+            ".sandbox.meta exists and is not a regular file.",
+            exit_code=2,
+        )
+    data = read_json_untrusted(
+        meta_path,
+        expected_version=SCHEMA_VERSION,
+        required_types={"dirty_snapshot": bool},
+    )
+    copied_raw = data.get("copied_env_files", [])
+    copied = [n for n in copied_raw if isinstance(n, str) and _is_valid_env_copy_name(n)] if isinstance(copied_raw, list) else []
+    lab_id_raw = data.get("lab_id")
+    lab_id = lab_id_raw if isinstance(lab_id_raw, str) and LAB_ID_RE.fullmatch(lab_id_raw) else None
+    base_raw = data.get("base_commit")
+    base_commit = base_raw if isinstance(base_raw, str) and GIT_SHA_RE.fullmatch(base_raw) else None
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "lab_id": lab_id,
+        "base_commit": base_commit,
+        "dirty_snapshot": bool(data.get("dirty_snapshot", False)),
+        "copied_env_files": copied,
+        "updated_at": data.get("updated_at") if isinstance(data.get("updated_at"), str) else None,
+    }
+
+
+def _write_sandbox_meta(
+    rl_dir: Path,
+    *,
+    lab_id: str | None,
+    base_commit: str,
+    dirty_snapshot: bool,
+    copied_env_files: list[str],
+) -> None:
+    meta_path = rl_dir / SANDBOX_META_NAME
+    if os.path.lexists(meta_path) and _is_reparse_or_symlink(meta_path):
+        raise RLToolError(
+            "ERR_PATH_OUTSIDE_REPO",
+            "Refusing to overwrite symlinked .sandbox.meta file.",
+            exit_code=2,
+        )
+    write_json_atomic(
+        meta_path,
+        {
+            "schema_version": SCHEMA_VERSION,
+            "lab_id": lab_id,
+            "base_commit": base_commit,
+            "dirty_snapshot": dirty_snapshot,
+            "copied_env_files": copied_env_files,
+            "updated_at": _utc_now_iso(),
+        },
+    )
+
+
+def _remove_sandbox_meta(rl_dir: Path) -> None:
+    meta_path = rl_dir / SANDBOX_META_NAME
+    if os.path.lexists(meta_path) and not _is_reparse_or_symlink(meta_path) and meta_path.is_file():
+        try:
+            meta_path.unlink()
+        except OSError:
+            pass
+
+
+def _load_existing_state(rl_dir: Path) -> dict[str, Any] | None:
+    state_path = rl_dir / "state.json"
+    if not os.path.lexists(state_path):
+        return None
+    if _is_reparse_or_symlink(state_path):
+        raise RLToolError(
+            "ERR_PATH_OUTSIDE_REPO",
+            "Refusing to read symlinked state.json.",
+            exit_code=2,
+        )
+    if not state_path.is_file():
+        raise RLToolError(
+            "ERR_CORRUPT_STATE",
+            "state.json exists and is not a regular file.",
+            exit_code=2,
+        )
+    return read_json_untrusted(state_path, expected_version=SCHEMA_VERSION)
+
+
+def _sync_state_sandbox(
+    rl_dir: Path,
+    sandbox_obj: dict[str, Any],
+    *,
+    existing_state: dict[str, Any] | None = None,
+) -> None:
+    state = existing_state if existing_state is not None else _load_existing_state(rl_dir)
+    if state is None:
+        return
+    state["sandbox"] = sandbox_obj
+    state["updated_at"] = _utc_now_iso()
+    write_json_atomic(rl_dir / "state.json", state)
+
+
+def _inactive_sandbox_obj() -> dict[str, Any]:
+    return {
+        "active": False,
+        "lab_id": None,
+        "base_commit": None,
+        "dirty_snapshot": False,
+        "path": SANDBOX_REL_PATH,
+    }
+
+
+def _copy_repo_env_files(repo_root: Path, sandbox_dir: Path) -> list[str]:
+    """Copy repo-root .env* files (excluding example templates) into sandbox without leaking bytes."""
+    copied: list[str] = []
+    try:
+        entries = sorted(os.scandir(repo_root), key=lambda e: e.name)
+    except OSError as exc:
+        raise RLToolError("ERR_IO_FAILED", f"Failed to scan repo root for .env files: {exc}", exit_code=3) from exc
+
+    for entry in entries:
+        name = entry.name
+        if not _is_valid_env_copy_name(name):
+            continue
+        if _is_reparse_or_symlink(entry):
+            continue
+        if not entry.is_file(follow_symlinks=False):
+            continue
+        src = repo_root / name
+        dst = sandbox_dir / name
+        # Skip if already tracked in the worktree (never clobber tracked files).
+        if os.path.lexists(dst):
+            continue
+        try:
+            st = os.lstat(src)
+            if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_LOC_FILE_BYTES:
+                continue
+            data = src.read_bytes()
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            if hasattr(os, "O_BINARY"):
+                flags |= os.O_BINARY
+            fd = os.open(str(dst), flags, 0o600)
+            copied.append(name)
+            try:
+                view = memoryview(data)
+                total = 0
+                while total < len(view):
+                    written = os.write(fd, view[total:])
+                    if written <= 0:
+                        raise OSError("Short write while copying env file")
+                    total += written
+            finally:
+                os.close(fd)
+        except OSError as exc:
+            _cleanup_copied_env_files(sandbox_dir, copied)
+            raise RLToolError("ERR_IO_FAILED", f"Failed to copy env file {name}: {exc}", exit_code=3) from exc
+    return copied
+
+
+def _cleanup_copied_env_files(sandbox_dir: Path, copied_names: list[str]) -> None:
+    resolved_sandbox = sandbox_dir.resolve()
+    for name in copied_names:
+        if not _is_valid_env_copy_name(name):
+            continue
+        target = sandbox_dir / name
+        if not os.path.lexists(target) or _is_reparse_or_symlink(target):
+            continue
+        try:
+            resolved_target = target.resolve()
+            if not resolved_target.is_relative_to(resolved_sandbox) or not target.is_file():
+                continue
+            target.unlink()
+        except OSError:
+            pass
+
+
+def _parse_porcelain_z(stdout: str, copied_env_set: set[str]) -> tuple[list[str], list[str]]:
+    """Parse `git status --porcelain=v1 -z` records preserving literal filenames."""
+    modified: list[str] = []
+    untracked: list[str] = []
+    tokens = stdout.split("\x00")
+    idx = 0
+    while idx < len(tokens):
+        entry = tokens[idx]
+        idx += 1
+        if not entry or len(entry) < 4:
+            continue
+        xy = entry[:2]
+        rel = entry[3:].replace("\\", "/")
+        if xy[0] in {"R", "C"} or xy[1] in {"R", "C"}:
+            # In `-z` mode, rename/copy is followed by a second NUL-terminated orig path.
+            idx += 1
+        if xy == "??":
+            if rel in copied_env_set:
+                continue
+            untracked.append(rel)
+        else:
+            modified.append(rel)
+    return sorted(set(modified)), sorted(set(untracked))
+
+
+def run_sandbox_create(
+    repo_path: Path | str,
+    *,
+    lab_id: str | None = None,
+    copy_env: bool = False,
+) -> dict[str, Any]:
+    validated_lab_id = _validate_lab_id(lab_id)
+    repo_root, rl_dir, sandbox_dir = _resolve_sandbox_repo(repo_path)
+    _require_git_repo(repo_root)
+
+    # Check unborn HEAD before any filesystem mutations (REQ-05).
+    rc_head, out_head, _ = run_git(repo_root, ["rev-parse", "--verify", "HEAD"], check=False)
+    head_sha = out_head.strip()
+    if rc_head != 0 or not GIT_SHA_RE.fullmatch(head_sha):
+        raise RLToolError(
+            "ERR_UNBORN_HEAD",
+            "Repository has no commits yet (unborn HEAD); create an initial commit first.",
+            exit_code=3,
+        )
+
+    # Reject existing sandbox path before any mutations.
+    if os.path.lexists(sandbox_dir):
+        if _is_reparse_or_symlink(sandbox_dir):
+            raise RLToolError(
+                "ERR_SANDBOX_INVALID",
+                "Existing sandbox path is a symlink or junction.",
+                exit_code=3,
+            )
+        raise RLToolError(
+            "ERR_SANDBOX_EXISTS",
+            f"Sandbox already exists at {SANDBOX_REL_PATH}; remove or reset it first.",
+            exit_code=3,
+        )
+
+    # Validate existing state.json before mutating disk.
+    existing_state = _load_existing_state(rl_dir)
+
+    _ensure_git_exclude(repo_root)
+
+    # REQ-04: Capture uncommitted tracked edits with read-only `git stash create`.
+    # Fail loudly if `git stash create` exits non-zero or emits unexpected output.
+    rc_stash, out_stash, err_stash = run_git(repo_root, ["stash", "create"], check=False)
+    if rc_stash != 0:
+        raise RLToolError(
+            "ERR_GIT_FAILED",
+            f"git stash create failed: {err_stash.strip() or out_stash.strip()}",
+            exit_code=3,
+            details={"returncode": rc_stash},
+        )
+    stash_sha = out_stash.strip()
+    if stash_sha:
+        if not GIT_SHA_RE.fullmatch(stash_sha):
+            raise RLToolError(
+                "ERR_GIT_FAILED",
+                f"git stash create returned unexpected output: {stash_sha[:80]!r}",
+                exit_code=3,
+            )
+        base_commit = stash_sha
+        dirty_snapshot = True
+    else:
+        base_commit = head_sha
+        dirty_snapshot = False
+
+    run_git(repo_root, ["worktree", "add", "--detach", SANDBOX_REL_PATH, base_commit])
+
+    copied_env_files: list[str] = []
+    try:
+        if copy_env:
+            copied_env_files = _copy_repo_env_files(repo_root, sandbox_dir)
+        _write_sandbox_meta(
+            rl_dir,
+            lab_id=validated_lab_id,
+            base_commit=base_commit,
+            dirty_snapshot=dirty_snapshot,
+            copied_env_files=copied_env_files,
+        )
+        _sync_state_sandbox(
+            rl_dir,
+            {
+                "active": True,
+                "lab_id": validated_lab_id,
+                "base_commit": base_commit,
+                "dirty_snapshot": dirty_snapshot,
+                "path": SANDBOX_REL_PATH,
+            },
+            existing_state=existing_state,
+        )
+    except Exception:
+        # Best-effort rollback of newly mounted worktree if post-mount steps fail.
+        removed_ok = False
+        try:
+            _verify_valid_sandbox_worktree(repo_root, sandbox_dir)
+            _cleanup_copied_env_files(sandbox_dir, copied_env_files)
+            rc_rb, _, _ = run_git(repo_root, ["worktree", "remove", "--force", SANDBOX_REL_PATH], check=False)
+            removed_ok = rc_rb == 0 or not os.path.lexists(sandbox_dir)
+        except RLToolError:
+            removed_ok = not os.path.lexists(sandbox_dir)
+        if removed_ok:
+            _remove_sandbox_meta(rl_dir)
+        raise
+
+    return {
+        "action": "create",
+        "path": SANDBOX_REL_PATH,
+        "lab_id": validated_lab_id,
+        "base_commit": base_commit,
+        "dirty_snapshot": dirty_snapshot,
+        "copied_env_count": len(copied_env_files),
+    }
+
+
+def run_sandbox_status(repo_path: Path | str) -> dict[str, Any]:
+    repo_root, rl_dir, sandbox_dir = _resolve_sandbox_repo(repo_path)
+    _require_git_repo(repo_root)
+
+    if not os.path.lexists(sandbox_dir):
+        return {
+            "action": "status",
+            "active": False,
+            "path": SANDBOX_REL_PATH,
+            "lab_id": None,
+            "base_commit": None,
+            "dirty_snapshot": False,
+            "sandbox_head": None,
+            "modified_files": [],
+            "untracked_files": [],
+            "has_changes": False,
+        }
+
+    _verify_valid_sandbox_worktree(repo_root, sandbox_dir)
+
+    meta = _read_sandbox_meta(rl_dir)
+    existing_state = _load_existing_state(rl_dir)
+    state_sb = existing_state.get("sandbox") if isinstance(existing_state, dict) and isinstance(existing_state.get("sandbox"), dict) else {}
+
+    lab_id = meta["lab_id"] if meta else state_sb.get("lab_id")
+    base_commit = meta["base_commit"] if meta else state_sb.get("base_commit")
+    dirty_snapshot = bool(meta["dirty_snapshot"]) if meta else bool(state_sb.get("dirty_snapshot", False))
+    copied_env_files = set(meta["copied_env_files"]) if meta else set()
+
+    rc_head, out_head, _ = run_git(sandbox_dir, ["rev-parse", "HEAD"], check=False)
+    sandbox_head = out_head.strip() if rc_head == 0 and GIT_SHA_RE.fullmatch(out_head.strip()) else None
+
+    _, out_status, _ = run_git(
+        sandbox_dir,
+        ["status", "--porcelain=v1", "-z"],
+        check=True,
+    )
+    if out_status.endswith(TRUNCATION_MARKER):
+        raise RLToolError(
+            "ERR_GIT_FAILED",
+            "git status output exceeded 64 KB cap and was truncated.",
+            exit_code=3,
+        )
+    modified_files, untracked_files = _parse_porcelain_z(out_status, copied_env_files)
+    head_moved = bool(base_commit and sandbox_head and sandbox_head != base_commit)
+
+    return {
+        "action": "status",
+        "active": True,
+        "path": SANDBOX_REL_PATH,
+        "lab_id": lab_id,
+        "base_commit": base_commit,
+        "dirty_snapshot": dirty_snapshot,
+        "sandbox_head": sandbox_head,
+        "modified_files": modified_files,
+        "untracked_files": untracked_files,
+        "has_changes": bool(modified_files or untracked_files or head_moved),
+    }
+
+
+def run_sandbox_reset(repo_path: Path | str) -> dict[str, Any]:
+    repo_root, rl_dir, sandbox_dir = _resolve_sandbox_repo(repo_path)
+    _require_git_repo(repo_root)
+    _verify_valid_sandbox_worktree(repo_root, sandbox_dir)
+
+    meta = _read_sandbox_meta(rl_dir)
+    existing_state = _load_existing_state(rl_dir)
+    state_sb = existing_state.get("sandbox") if isinstance(existing_state, dict) and isinstance(existing_state.get("sandbox"), dict) else {}
+
+    target_commit = (
+        meta["base_commit"]
+        if meta and meta.get("base_commit")
+        else state_sb.get("base_commit")
+    )
+    if not isinstance(target_commit, str) or not GIT_SHA_RE.fullmatch(target_commit):
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Unable to determine a valid base commit for sandbox reset (metadata missing or invalid).",
+            exit_code=3,
+        )
+
+    rc_type, out_type, _ = run_git(sandbox_dir, ["cat-file", "-t", target_commit], check=False)
+    if rc_type != 0 or out_type.strip() != "commit":
+        raise RLToolError(
+            "ERR_SANDBOX_INVALID",
+            "Sandbox base commit is missing or is not a valid commit object.",
+            exit_code=3,
+        )
+
+    run_git(sandbox_dir, ["reset", "--hard", target_commit])
+
+    clean_args = ["clean", "-fd"]
+    copied_env_files = meta["copied_env_files"] if meta else []
+    for name in copied_env_files:
+        if _is_valid_env_copy_name(name):
+            clean_args.extend(["-e", f"/{name}"])
+    run_git(sandbox_dir, clean_args)
+
+    lab_id = meta["lab_id"] if meta else state_sb.get("lab_id")
+    dirty_snapshot = bool(meta["dirty_snapshot"]) if meta else bool(state_sb.get("dirty_snapshot", False))
+    _sync_state_sandbox(
+        rl_dir,
+        {
+            "active": True,
+            "lab_id": lab_id,
+            "base_commit": target_commit,
+            "dirty_snapshot": dirty_snapshot,
+            "path": SANDBOX_REL_PATH,
+        },
+        existing_state=existing_state,
+    )
+
+    return {
+        "action": "reset",
+        "path": SANDBOX_REL_PATH,
+        "base_commit": target_commit,
+    }
+
+
+def run_sandbox_remove(repo_path: Path | str) -> dict[str, Any]:
+    repo_root, rl_dir, sandbox_dir = _resolve_sandbox_repo(repo_path)
+    _require_git_repo(repo_root)
+
+    # Validate existing state.json BEFORE any deletion or metadata removal.
+    existing_state = _load_existing_state(rl_dir)
+
+    if not os.path.lexists(sandbox_dir):
+        _remove_sandbox_meta(rl_dir)
+        _sync_state_sandbox(rl_dir, _inactive_sandbox_obj(), existing_state=existing_state)
+        return {
+            "action": "remove",
+            "removed": False,
+            "already_absent": True,
+            "path": SANDBOX_REL_PATH,
+        }
+
+    _verify_valid_sandbox_worktree(repo_root, sandbox_dir)
+
+    meta = _read_sandbox_meta(rl_dir)
+    if meta and meta.get("copied_env_files"):
+        _cleanup_copied_env_files(sandbox_dir, meta["copied_env_files"])
+
+    run_git(repo_root, ["worktree", "remove", "--force", SANDBOX_REL_PATH])
+    _remove_sandbox_meta(rl_dir)
+    _sync_state_sandbox(rl_dir, _inactive_sandbox_obj(), existing_state=existing_state)
+
+    return {
+        "action": "remove",
+        "removed": True,
+        "already_absent": False,
+        "path": SANDBOX_REL_PATH,
+    }
+
+
 def _build_parser() -> _JSONArgumentParser:
     parser = _JSONArgumentParser(
         prog="rl_tool.py",
@@ -2423,6 +3231,29 @@ def _build_parser() -> _JSONArgumentParser:
         action="store_true",
         help="Require [V], [C], or [I] evidence tags on cited Markdown lines or blocks.",
     )
+
+    p_sandbox = sub.add_parser(
+        "sandbox",
+        help="Manage isolated git worktree sandbox under .reverse-learn/sandbox.",
+    )
+    sb_sub = p_sandbox.add_subparsers(dest="sandbox_action", required=True)
+
+    p_sb_create = sb_sub.add_parser("create", help="Create isolated detached git worktree sandbox.")
+    p_sb_create.add_argument("--repo", required=True, help="Path to target repository.")
+    p_sb_create.add_argument("--lab-id", default=None, help="Optional lab identifier slug.")
+    p_sb_create.add_argument(
+        "--copy-env",
+        action="store_true",
+        help="Copy repo-root .env* files (excluding templates) into the sandbox.",
+    )
+
+    for act, desc in (
+        ("status", "Inspect sandbox worktree status."),
+        ("reset", "Reset sandbox worktree back to its base commit."),
+        ("remove", "Remove sandbox worktree safely."),
+    ):
+        p_act = sb_sub.add_parser(act, help=desc)
+        p_act.add_argument("--repo", required=True, help="Path to target repository.")
     return parser
 
 
@@ -2452,6 +3283,26 @@ def main(argv: list[str] | None = None) -> int:
                 require_citations=bool(args.require_citations),
                 check_tags=bool(args.check_tags),
             )
+            _emit({"ok": True, "command": command, "data": data})
+            return 0
+        if command == "sandbox":
+            if not args.repo or not args.repo.strip():
+                raise RLToolError("ERR_INVALID_ARGS", "Repository path must be non-empty.", exit_code=2)
+            sb_action = args.sandbox_action
+            if sb_action == "create":
+                data = run_sandbox_create(
+                    args.repo,
+                    lab_id=args.lab_id,
+                    copy_env=bool(args.copy_env),
+                )
+            elif sb_action == "status":
+                data = run_sandbox_status(args.repo)
+            elif sb_action == "reset":
+                data = run_sandbox_reset(args.repo)
+            elif sb_action == "remove":
+                data = run_sandbox_remove(args.repo)
+            else:
+                raise RLToolError("ERR_INVALID_ARGS", f"Unknown sandbox action: {sb_action}", exit_code=2)
             _emit({"ok": True, "command": command, "data": data})
             return 0
         raise RLToolError("ERR_INVALID_ARGS", f"Unknown command: {command}", exit_code=2)

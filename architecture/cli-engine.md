@@ -1,6 +1,6 @@
 # CLI Engine SOP (`skills/reverse-learn/scripts/rl_tool.py`)
 
-> **Status:** Active (Cycle 1 — Phase 3, Slice 3.2). Extended in place by Slices `3.3`–`3.4`.
+> **Status:** Active (Cycle 1 — Phase 3, Slice 3.3). Extended in place by Slice `3.4`.
 > **Contract Authority:** [schemas.md](./schemas.md) owns all JSON shapes, exit codes, error codes, and behavioral invariants.
 
 ## 1. Runtime Seam & Compatibility
@@ -183,3 +183,54 @@ Returns `{"ok": true, "command": "recon", "data": {...}}` containing `recon_path
 ### 5.6 Stdout Envelopes
 - **Success (`exit 0`):** `{"ok": true, "command": "verify-cite", "data": {"target": "<rel>", "files_scanned": <int>, "checked_count": <int>, "broken_count": 0, "require_citations": <bool>, "check_tags": <bool>}}`
 - **Failure (`exit 1`):** `{"ok": false, "command": "verify-cite", "error": {"code": "ERR_BROKEN_CITATIONS", "message": "...", "details": {"target": "<rel>", "files_scanned": <int>, "checked_count": <int>, "broken_count": <int>, "broken": [{"artifact": "<rel>", "artifact_line": <int>, "raw_citation": "<str>", "reason": "<REASON>", "detail": "<str>"}]}}}`
+
+## 6. `sandbox` Subcommand (`rl_tool.py sandbox`)
+
+### 6.1 Signatures & Envelope
+- `python rl_tool.py sandbox create --repo <path> [--lab-id <slug>] [--copy-env]`
+- `python rl_tool.py sandbox status --repo <path>`
+- `python rl_tool.py sandbox reset --repo <path>`
+- `python rl_tool.py sandbox remove --repo <path>`
+- Envelope `"command": "sandbox"`, with `"action": "create" | "status" | "reset" | "remove"` inside `data`.
+
+### 6.2 Input & Precondition Validation
+- `--repo`: empty/whitespace → `ERR_INVALID_ARGS` (`exit 2`); missing or non-directory → `ERR_REPO_NOT_FOUND` (`exit 3`).
+- `--lab-id`: optional; when provided must match `LAB_ID_RE = ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$` (ASCII only — blocks empty string, leading `-`, `/`, `\`, `..`, `:`, shell metacharacters, NUL, non-ASCII, `> 64` chars) → else `ERR_INVALID_ARGS` (`exit 2`).
+- Git repo check via `_detect_local_git_repo(repo_root)` (no upward walk to enclosing repo) → else `ERR_NOT_GIT_REPO` (`exit 3`) with **zero filesystem mutations** (`REQ-05`).
+- Unborn-HEAD check on `create` via `git rev-parse --verify HEAD` → else `ERR_UNBORN_HEAD` (`exit 3`) with **zero filesystem mutations** (`REQ-05`).
+- `.reverse-learn` guard: if `os.path.lexists(rl_dir)` and `_is_reparse_or_symlink(rl_dir)` → `ERR_PATH_OUTSIDE_REPO` (`exit 2`); if `os.path.lexists(rl_dir)` and not `rl_dir.is_dir()` → `ERR_SANDBOX_INVALID` (`exit 3`).
+
+### 6.3 `T-03` Three-Layer Worktree-Pointer Guard
+Before any `reset`, `remove` (when path exists), or active `status` inspection, `_verify_valid_sandbox_worktree(repo_root, sandbox_dir)` must pass all three layers; any failure raises `ERR_SANDBOX_INVALID` (`exit 3`) with **zero deletes and zero checkouts**:
+1. **Layer A (Path & Reparse):** `os.path.lexists(sandbox_dir)` is True, `not _is_reparse_or_symlink(sandbox_dir)`, `sandbox_dir.is_dir()`, and `os.path.normcase(str(sandbox_dir.resolve())) == os.path.normcase(str((repo_root.resolve() / ".reverse-learn" / "sandbox")))`.
+2. **Layer B (`.git` Regular Pointer File & Mutual Back-Pointer):** `dot_git = sandbox_dir / ".git"` exists, `not _is_reparse_or_symlink(dot_git)`, `stat.S_ISREG(os.lstat(dot_git).st_mode)` is True (never a `.git/` directory), `st_size <= 4096`, valid UTF-8 with zero `\x00`, first non-empty line starts with `gitdir:`, the resolved `gitdir:` target is a **direct child directory** of `<git-common-dir>/worktrees/` (`resolved_gitdir.parent == worktrees_root`), and `<resolved_gitdir>/gitdir` is a regular non-reparse file (`<= 4096` bytes, valid UTF-8, no `\x00`) whose resolved path matches `sandbox_dir / ".git"` (preventing sibling linked-worktree pointer swaps).
+3. **Layer C (Registered Linked Worktree):** `git -c core.quotepath=false worktree list --porcelain` run in `repo_root` lists `sandbox_dir.resolve()` (compared via `os.path.normcase(str(Path(wt).resolve()))`) as a **linked** worktree (entry index `>= 1`, never the main worktree at index `0`, and distinct from `repo_root.resolve()`).
+
+### 6.4 Metadata Persistence & `state.json.sandbox` Sync
+- Lightweight metadata (`schema_version: 1`, `lab_id`, `base_commit`, `dirty_snapshot`, `copied_env_files`, `updated_at`) is stored in `<repo>/.reverse-learn/.sandbox.meta` via `write_json_atomic` / `read_json_untrusted` (extension `.meta` avoids affecting `verify-cite` `.md`/`.json` scanning; removed on `sandbox remove`). Missing `.sandbox.meta` returns `None`; symlink/reparse `.sandbox.meta` raises `ERR_PATH_OUTSIDE_REPO` (`exit 2`); corrupt or non-regular `.sandbox.meta` raises `ERR_CORRUPT_STATE` (`exit 2`).
+- If `<repo>/.reverse-learn/state.json` exists: validate it with `read_json_untrusted` **before** mutating disk (reject symlink/junction with `ERR_PATH_OUTSIDE_REPO`, corrupt JSON with `ERR_CORRUPT_STATE`), then update `state["sandbox"]` (`active`, `lab_id`, `base_commit`, `dirty_snapshot`, `path: ".reverse-learn/sandbox"`) and `state["updated_at"]` via `write_json_atomic`. Never create `state.json` if absent.
+
+### 6.5 Action Semantics
+- **`create`:**
+  - Reject existing `sandbox_dir`: symlink/junction → `ERR_SANDBOX_INVALID` (`exit 3`); existing file/dir → `ERR_SANDBOX_EXISTS` (`exit 3`).
+  - Validate existing `state.json` (if present) before disk mutations.
+  - Ensure `.reverse-learn/` in `.git/info/exclude` via `_ensure_git_exclude(repo_root)`.
+  - Capture snapshot via `git stash create`: if `rc != 0` or output is non-empty and not a valid 40–64 hex SHA → raise `ERR_GIT_FAILED` (`exit 3`, fail loudly rather than dropping dirty edits); if non-empty valid SHA → `base_commit = stash_sha`, `dirty_snapshot = True`; else → `base_commit = head_sha`, `dirty_snapshot = False` (`REQ-04`).
+  - Mount worktree via `git worktree add --detach .reverse-learn/sandbox <base_commit>`.
+  - If `--copy-env`: copy only repo-root regular non-reparse files matching `^\.env(?:\.[A-Za-z0-9_.-]+)?$` excluding `ENV_EXAMPLE_NAMES`, bounded `<= MAX_LOC_FILE_BYTES`, skipping if `sandbox_dir / name` already exists (tracked in git), writing with `0o600` on POSIX (cleaning up already-copied files if a subsequent copy fails), never printing/returning secret bytes; return `copied_env_count` (int) only.
+  - Write `.sandbox.meta` and sync `state.json.sandbox` (if `state.json` exists). On post-`worktree add` failure, attempt best-effort rollback via verified `git worktree remove --force .reverse-learn/sandbox`, removing `.sandbox.meta` only if the sandbox directory is gone.
+- **`status`:**
+  - If `not os.path.lexists(sandbox_dir)`: return `active: false`, `path: ".reverse-learn/sandbox"`, `lab_id: null`, `base_commit: null`, `dirty_snapshot: false`, `sandbox_head: null`, `modified_files: []`, `untracked_files: []`, `has_changes: false`.
+  - Else verify `_verify_valid_sandbox_worktree`, read `.sandbox.meta` / `state.json.sandbox`, run `git rev-parse HEAD` and `git status --porcelain=v1 -z` inside `cwd=sandbox_dir` (failing loudly with `ERR_GIT_FAILED` if truncated at 64 KB). Parse NUL-delimited records so filenames containing `" -> "`, quotes, or Unicode are preserved verbatim. Filter `copied_env_files` out of `untracked_files` so a fresh `--copy-env` sandbox reports `has_changes: false`.
+- **`reset`:**
+  - Verify `_verify_valid_sandbox_worktree` (fails `ERR_SANDBOX_INVALID` if missing or spoofed).
+  - Resolve `base_commit` from `.sandbox.meta` or `state.json.sandbox` (never falling back to sandbox `HEAD`; missing/invalid raises `ERR_SANDBOX_INVALID`, `exit 3`), validate hex SHA + `git cat-file -t <base_commit> == "commit"` inside `sandbox_dir`.
+  - Run strictly in `cwd=sandbox_dir`: `git reset --hard <base_commit>` then `git clean -fd` (with `-e /<name>` for each validated entry in `copied_env_files`).
+  - Sync `state.json.sandbox` if `state.json` exists.
+- **`remove`:**
+  - Validate existing `state.json` (if present) **before** any deletion or metadata removal.
+  - If `not os.path.lexists(sandbox_dir)`: clean up non-symlink `.sandbox.meta` if present, sync `state.json.sandbox` to inactive if `state.json` exists, return `exit 0` with `{"action": "remove", "removed": false, "already_absent": true, "path": ".reverse-learn/sandbox"}`.
+  - Else verify `_verify_valid_sandbox_worktree`.
+  - Unlink any `copied_env_files` inside `sandbox_dir` (verifying non-reparse and strict containment inside `sandbox_dir`).
+  - Run `git worktree remove --force .reverse-learn/sandbox` from `repo_root`.
+  - Remove `.sandbox.meta` if present; sync `state.json.sandbox` to inactive if `state.json` exists; return `{"action": "remove", "removed": true, "already_absent": false, "path": ".reverse-learn/sandbox"}`.
