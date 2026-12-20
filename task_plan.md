@@ -65,7 +65,7 @@
   - Inspect `git status` and `git diff --staged` (confirming zero secrets, zero leaked home paths, and zero code in `skills/` or `tools/`), stage **named Phase 0–2 docs/config files only** (never `git add .`), and create a clean baseline Conventional Commit so Phase 3 starts from a valid `HEAD`.
   - Log all handshake evidence in `progress.md`, update `AGENTS.md` `Current Cycle & Phase`, and **STOP at Phase 2 Checkpoint** awaiting explicit user sign-off before reading Phase 3 skills and expanding Phase 3.
 
-## Phase 3: Organization — 3-Layer Build (In Progress — Slice 3.6 Complete, Slice-Batch Checkpoint 3)
+## Phase 3: Organization — 3-Layer Build (In Progress — Slice 3.7 Complete, Ready for Slice 3.8)
 > **Loaded Skills & References Before Planning:** `scope/SKILL.md`, `references/stack-matrix.md`, `references/spec-and-convergence.md`, `references/review-and-quality.md`, `references/caching-and-scaling.md`, `references/ai-and-agents.md`, `references/skills-and-safety.md`, `test-driven-development/SKILL.md` (+ `writing-good-tests.md`), `requesting-code-review/SKILL.md` (+ `code-reviewer.md`), `verification-before-completion/SKILL.md`, `systematic-debugging/SKILL.md`, and `.agents/skills/skill-creator/SKILL.md` (+ `references/schemas.md`, `scripts/quick_validate.py`, `scripts/package_skill.py`).
 > *(Stack-conditional `supabase`, `stripe-best-practices`, Layer 6/9/10, and Layer 1 UI skills are `N/A` per `findings.md`. Conditional `subagent-driven-development` is omitted for this T1 sequential `1–2`-slice batch build so active skill count stays at `6` and `rl_tool.py` / `task_plan.md` edits never collide.)*
 > **Execution Guardrails:** Update governing `architecture/` SOP *before* code; strict TDD (`write failing test -> verify fail -> implement -> verify pass -> refactor -> Guard-the-Bar & fresh read-only adversarial review -> flush task_plan.md/progress.md -> named-file commit`); `<= 2` code files per slice (`<= 5` ceiling); pause at **Slice-Batch Checkpoints** every `1–2` slices; zero mutations to real `~/.reverse-learn/`, `~/.gemini/`, or `~/.claude/` during tests.
@@ -181,10 +181,10 @@
   - `evals/evals.json` matches `skill-creator` schema (`skill_name == "reverse-learn"`, unique int `id`, `prompt`, `expected_output`, `files`, `expectations`), covering `standard`, `cram`, resume/cross-repo transfer, and `>= 2` adversarial/refusal prompts (passive wiki + fake authorship script; direct parent-repo edit + external URL scan per `ai-and-agents.md` §5).
   - Dry-run `package_skill.py` confirms valid `.skill` archive excluding `evals/`.
 - **Steps:**
-  - [ ] Author the 3 bridges, `pillars-security-cs-pivots.md`, `canonical-registry.md`, and `evals/evals.json`.
-  - [ ] Verify line budgets, TOCs (`> 150` lines), zero guessed deep URLs, valid `evals.json`, and `package_skill.py` dry run into `.tmp/dist`.
-  - [ ] Run fresh read-only adversarial review; fix findings.
-  - [ ] Flush `task_plan.md` (`[x]`), `progress.md`, and named-file commit.
+  - [x] Author the 3 bridges, `pillars-security-cs-pivots.md`, `canonical-registry.md`, and `evals/evals.json`.
+  - [x] Verify line budgets, TOCs (`> 150` lines), zero guessed deep URLs, valid `evals.json`, and `package_skill.py` dry run into `.tmp/dist`.
+  - [x] Run fresh read-only adversarial review; fix findings.
+  - [x] Flush `task_plan.md` (`[x]`), `progress.md`, and named-file commit.
 
 ### Slice 3.8 — Canonical Quality Gate (`tools/check.py`)
 - **Files (`2` code + `1` SOP):** `architecture/tooling-and-ci.md` (new SOP), `tools/check.py` (new), `tests/test_check_tool.py` (new).

@@ -254,4 +254,28 @@
   - `RL_FAST_CHECK=1 python -m unittest discover -s tests -p "test_*.py" -v` → `Ran 33 tests in 81.514s — OK (skipped=1)` (`exit 0`).
   - `python -m compileall -q skills/ tests/` → `exit 0`.
 - **Status:** Slice 3.6 Complete — **STOPPED at Slice-Batch Checkpoint 3 (Slices 3.5–3.6)** awaiting approval to start Slice 3.7.
-- **Commit:** `feat(skill): add phase 04-06 runbooks and syllabus/card/defense templates` (this commit).
+- **Commit:** `feat(skill): add phase 04-06 runbooks and syllabus/card/defense templates` (`d546194`).
+
+---
+
+## Cycle 1 — Phase 3, Slice 3.7: CS-to-Stack Bridges, Production Pillars, Resource Registry & Evals (2026-12-20)
+- **Artifacts Created/Updated:**
+  - `skills/reverse-learn/references/bridges/cs-to-js-ts-react.md` (`64 / 250` lines, `## Contents` TOC, `9` False Friends).
+  - `skills/reverse-learn/references/bridges/cs-to-python-web.md` (`60 / 250` lines, `## Contents` TOC, `8` False Friends).
+  - `skills/reverse-learn/references/bridges/cs-to-rust-tauri.md` (`59 / 250` lines, `## Contents` TOC, `8` False Friends).
+  - `skills/reverse-learn/references/workflows/pillars-security-cs-pivots.md` (`57 / 250` lines, `## Contents` TOC, Pillars `P1`–`P5`, `TRAP-01`–`TRAP-15`, BD CS Viva Pivot Matrix).
+  - `skills/reverse-learn/references/resources/canonical-registry.md` (`71 / 250` lines, `## Contents` TOC, `17` verified stable hub URLs, `10` Tier 3 `[Search Query]` templates).
+  - `skills/reverse-learn/evals/evals.json` (`6` evals: `standard`, `cram`, resume/cross-repo transfer, sandbox Break & Fix, and `2` adversarial/refusal evals).
+  - `task_plan.md`, `progress.md`, `AGENTS.md`.
+- **Adversarial Read-Only Review (`Contract Adversarial Reviewer`, `0` Spec Findings, `1` MEDIUM + `2` LOW Standards Findings — All Closed):**
+  - `cs-to-python-web.md:53`: Clarified that `except Exception:` swallows `HTTPException` and runtime exceptions while bare `except:` / `except BaseException:` swallows `asyncio.CancelledError` (Python 3.8+).
+  - `cs-to-rust-tauri.md:51`: Clarified that `tauri::State<'_, Mutex<T>>` wraps `Arc` internally (`Arc<Mutex<T>>` is needed when cloning into background `tokio::spawn` tasks).
+  - `cs-to-js-ts-react.md:53`: Clarified that `async` functions wrap throws into a rejected `Promise`, bypassing local `try/catch` when unawaited and causing an unhandled rejection only if callers also omit `await`/`.catch()`.
+- **Fresh Verification Evidence:**
+  - Inline Slice 3.7 validator (`18/18` Section 1.1 files, budgets, TOCs & intra-file anchors, UTF-8 no-BOM, LF, zero bidi/ZW, relative links, zero legacy tokens, `17/17` stable hub URLs, `evals.json` schema, `15/15` traps, concept slug regex) → `ALL_SLICE_3_7_CHECKS_PASSED` & `ALL_POST_FIX_CHECKS_PASSED` (`exit 0`).
+  - `quick_validate.py` under `PYTHONUTF8=1` and default Windows encoding → `Skill is valid!` (`exit 0`).
+  - `package_skill.py` dry run into `.tmp/dist` (cleaned up) → `ZIP_POST_FIX_OK count=17` (all 17 runtime files included; `evals/evals.json` and `__pycache__/` excluded, `exit 0`).
+  - `RL_FAST_CHECK=1 python -m unittest discover -s tests -p "test_*.py" -v` → `Ran 33 tests in 55.119s — OK (skipped=1)` (`exit 0`).
+  - `python -m compileall -q skills/ tests/` → `exit 0`.
+- **Status:** Slice 3.7 Complete — Ready for Slice 3.8 (`tools/check.py`).
+- **Commit:** `feat(skill): add CS-to-stack bridges, production pillars, resource registry, and evals` (this commit).
