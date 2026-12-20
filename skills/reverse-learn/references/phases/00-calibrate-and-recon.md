@@ -35,6 +35,8 @@
    - Extract stack signals (`manifests`, `manifests.detected_configs`, `totals.by_language`), `candidate_entrypoints`, `largest_files`, `git_summary`, `secret_files_present_unopened` **count only**, and `truncated` flag.
    - **Graceful Non-Git / Unborn-HEAD Handling:**
      - If `is_git_repo` is `false` or `git_summary.has_commits` is `false`, do **not** fail Phase 0. Note clearly in the snapshot: *"Sandbox Break & Fix labs unavailable (no git commits); Phase 5 will use static code-trace labs."*
+   - **Empty Repo (`totals.files_scanned == 0`):** Report that no source files were found and ask the learner to confirm the repository directory before advancing to Phase 1.
+   - **Truncated Scan (`truncated` is `true`):** Note that large-repo bounds trimmed the scan and ask the learner which subfolder or service to focus on first in Phase 1.
 5. **5-Snippet Micro-Diagnostic (`standard` Mode First Run Only):**
    - Skip completely in `cram` mode (or when the user already has a populated baseline for this stack).
    - Skip concepts already present in `data.prior_mastered_concepts` so we never waste time re-testing mastered skills from earlier repos.

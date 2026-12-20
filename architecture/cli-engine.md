@@ -1,6 +1,6 @@
 # CLI Engine SOP (`skills/reverse-learn/scripts/rl_tool.py`)
 
-> **Status:** Active (Cycle 1 — Phase 3, Slice 3.4).
+> **Status:** Active (Cycle 1 — Phase 4, Slice 4.2 Polished).
 > **Contract Authority:** [schemas.md](./schemas.md) owns all JSON shapes, exit codes, error codes, and behavioral invariants.
 
 ## 1. Runtime Seam & Compatibility
@@ -18,7 +18,9 @@
   - `1`: domain validation failure (`ERR_BROKEN_CITATIONS`, `ERR_CHECK_FAILED`)
   - `2`: invalid CLI usage, schema violation, corrupt JSON, or path containment violation (`ERR_INVALID_ARGS`, `ERR_SCHEMA_INVALID`, `ERR_PATH_OUTSIDE_REPO`, `ERR_UNSAFE_PATH`, `ERR_CORRUPT_STATE`)
   - `3`: missing repo, git precondition failure, timeout, or I/O error (`ERR_REPO_NOT_FOUND`, `ERR_NOT_GIT_REPO`, `ERR_UNBORN_HEAD`, `ERR_SANDBOX_EXISTS`, `ERR_SANDBOX_INVALID`, `ERR_GIT_TIMEOUT`, `ERR_GIT_FAILED`, `ERR_IO_FAILED`)
-- `argparse` uses a custom subclass raising `RLToolError` so invalid flags return a JSON envelope with `ERR_INVALID_ARGS` (`exit 2`) rather than raw plain-text stderr. `--help` / `-h` exits `0` cleanly.
+- `argparse` uses a custom subclass raising `RLToolError` so invalid flags return a JSON envelope with `ERR_INVALID_ARGS` (`exit 2`, redacted and pointing to `--help`) rather than raw plain-text stderr. `--help` / `-h` exits `0` cleanly and documents exit codes (`0`–`3`).
+- Every user-facing error envelope states what failed plus a concrete next command or remediation (e.g., `sandbox status`, backing up only the corrupt file before `state init` — warning that `--overwrite` resets all three state files — `--home-dir` / `REVERSE_LEARN_HOME`, or fixing `error.details.broken`).
+- `main()` catches unexpected `(OSError, RuntimeError)` in addition to `RLToolError` and emits a structured, secret-redacted `ERR_IO_FAILED` (`exit 3`) JSON envelope so raw Python tracebacks never leak.
 
 ## 3. Shared Core Helpers & Threat Boundaries
 
@@ -72,8 +74,9 @@ Best-effort defense-in-depth scrubbing applied to subprocess outputs, error mess
 - Decodes `stdout`/`stderr` as UTF-8 (`errors="replace"`).
 - Truncates each stream at `65,536` UTF-8 bytes with `"...[TRUNCATED]"` suffix.
 - Runs `redact_secrets()` before putting any snippet into `RLToolError` messages or `details`.
-- `subprocess.TimeoutExpired` raises `ERR_GIT_TIMEOUT` (`exit 3`).
-- `FileNotFoundError` / `OSError` raises `ERR_GIT_FAILED` (`exit 3`).
+- `subprocess.TimeoutExpired` raises `ERR_GIT_TIMEOUT` (`exit 3`) with `sandbox status` recovery guidance.
+- `FileNotFoundError` / `OSError` raises `ERR_GIT_FAILED` (`exit 3`) instructing the user to ensure `Git >= 2.25` is installed on `PATH`.
+- Non-zero git exits (when `check=True`) raise `ERR_GIT_FAILED` (`exit 3`) pointing to `git status` or `rl_tool.py sandbox status`.
 
 ## 4. `recon` Subcommand (`rl_tool.py recon --repo <path>`)
 
@@ -245,7 +248,7 @@ Before any `reset`, `remove` (when path exists), or active `status` inspection, 
 - Envelope `"command": "state"`, with `"action": "init" | "show" | "update" | "mastery"` inside `data`.
 
 ### 7.2 Home Directory & Repo Resolution (`--home-dir` / `REVERSE_LEARN_HOME`)
-- **Home precedence:** `--home-dir` (if provided, must be non-empty stripped string) → `os.environ.get("REVERSE_LEARN_HOME")` (if non-empty stripped string) → `Path.home() / ".reverse-learn"`.
+- **Home precedence:** `--home-dir` (if provided, must be non-empty stripped string) → `os.environ.get("REVERSE_LEARN_HOME")` (if non-empty stripped string) → `Path.home() / ".reverse-learn"`. If `Path.home()` raises `(OSError, RuntimeError)`, raises `ERR_IO_FAILED` (`exit 3`) instructing the user to pass `--home-dir <path>` or set `REVERSE_LEARN_HOME`.
 - `<home_dir>` stores `profile.json` and `mastery.json` directly (`dir_mode=0o700`, `file_mode=0o600` on POSIX via `write_json_atomic`).
 - Home path validation rejects `\x00`, UNC paths (`//` or `\\`), Windows drive-relative paths (`C:rel`), symlink/NTFS junction at `<home_dir>` or `<home_dir>/{profile,mastery}.json` (`ERR_UNSAFE_PATH`, `exit 2`), non-directory `<home_dir>` (`ERR_UNSAFE_PATH`, `exit 2`), or non-regular `profile.json`/`mastery.json` (`ERR_CORRUPT_STATE`, `exit 2`).
 - **Repo validation (works for both git and non-git directories):** empty/whitespace `--repo` → `ERR_INVALID_ARGS` (`exit 2`); missing or non-directory `--repo` → `ERR_REPO_NOT_FOUND` (`exit 3`); symlink/NTFS junction `.reverse-learn` or `state.json` → `ERR_PATH_OUTSIDE_REPO` (`exit 2`); non-directory `.reverse-learn` or non-regular `state.json` → `ERR_CORRUPT_STATE` (`exit 2`). If `_detect_local_git_repo(repo_root)` is true, `state init` ensures `.reverse-learn/` in `.git/info/exclude` idempotently.

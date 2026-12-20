@@ -1,6 +1,6 @@
 # Skill Pedagogy & Safety SOP (`skills/reverse-learn/`)
 
-> **Status:** Active (Cycle 1 — Phase 4, Slice 4.1 Polished).
+> **Status:** Active (Cycle 1 — Phase 4, Slice 4.2 Polished).
 > **Contract Authority:** [schemas.md](./schemas.md) owns packaging/line budgets, frontmatter, CLI envelopes, JSON schemas, citation grammar, and required artifact headings. [cli-engine.md](./cli-engine.md) owns `rl_tool.py` implementation semantics. [findings.md](../findings.md) owns functional scope and `T-01`–`T-07` threat mitigations.
 
 ## 1. Progressive Disclosure & Line Budgets (`schemas.md` §§1.1–1.2)
@@ -35,6 +35,7 @@ Both modes remain strictly **active**—never a passive encyclopedia dump.
 - **Leitner Spaced Retrieval:** Update mastery via `rl_tool.py state mastery` (`1d / 3d / 7d / 14d / 30d` intervals; drops to box `1` on `level <= 1`).
 - **Why-Explained Skill Copy & Clean Learner Payloads:** Explain the concrete *why* behind core guardrails so models exercise strong judgment rather than following rote imperatives. Keep internal S.C.O.P.E. governance/spec IDs (`T-01..07`, `REQ-01..07`, `INV-01..04`, `Non-Goal N`) and raw internal JSON schema paths out of learner-facing templates (`SYLLABUS`, `DECISION_CARD`, `DEFENSE_SHEET`) and chat snapshots.
 - **Cross-Platform CLI & Citation Precision:** Quote `"<skill_dir>/scripts/rl_tool.py"` consistently in runbook commands, use forward-slash relative citation placeholders (`path/to/file.ext:Lstart-Lend`), and qualify nested JSON paths (`data.state.*` vs. top-level `data.*`, `manifests.*`).
+- **Headless 5-State Edge Handling:** Never silently overwrite on `state show` `ERR_CORRUPT_STATE` (report the corrupt file and ask whether to repair it or back it up and recreate only that file with `state init`, warning that `--overwrite` resets all three files: `profile.json`, `mastery.json`, and `state.json`). In Phase 0, halt and confirm the target directory when `totals.files_scanned == 0`, and ask which subfolder/service to scope first when `recon.json` reports `truncated: true`.
 
 ## 5. 3-Tier Grounded Resource Policy
 Never invent or guess deep documentation URLs. Resolve external references strictly in order:

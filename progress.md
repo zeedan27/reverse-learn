@@ -395,4 +395,32 @@
   - 16-file Markdown hygiene audit → `POST_FIX_MD_CHECKS_PASSED` (`16` `.md` files, `0` spec IDs, `0` CRLF/BOM, `SKILL.md` strictly ASCII, all §4.2 headings & line budgets green).
   - `python tools/check.py --fast` → `exit 0` (`33s`, `ok: true`, `18` files, `6` evals, `76` links, `quick_validate: "passed"`, `6` test modules).
 - **Status:** Slice 4.1 Complete — Ready for Slice 4.2 (CLI Output, Error Actionability & Headless 5-State Completeness Audit).
-- **Commit:** `docs(skill): polish skill pedagogy clarity and scrub spec jargon` (this commit).
+- **Commit:** `docs(skill): polish skill pedagogy clarity and scrub spec jargon` (`7f9e087`).
+
+---
+
+## Cycle 1 — Phase 4, Slice 4.2: CLI Output, Error Actionability & Headless 5-State Completeness (2026-12-20)
+- **Artifacts Updated (`4` code files `<= 5` ceiling + `3` SOPs + `2` skill docs + `3` memory/constitution docs):**
+  - SOPs (updated before code): `architecture/cli-engine.md`, `architecture/tooling-and-ci.md`, `architecture/skill-pedagogy.md`.
+  - Code & Tests: `skills/reverse-learn/scripts/rl_tool.py`, `tools/check.py`, `tools/install.py`, `tests/test_cli_5states.py` (new TDD regression suite covering all 5 headless states, actionability, help epilogs, harmonized secret redaction, and zero-traceback JSON fallbacks; zero existing test assertions modified).
+  - Skill Docs: `skills/reverse-learn/SKILL.md` (`44/100` lines, strictly ASCII-only `ord < 128`, UTF-8 no-BOM, LF), `skills/reverse-learn/references/phases/00-calibrate-and-recon.md` (`77/140` lines, UTF-8 no-BOM, LF).
+  - Memory/Constitution: `task_plan.md`, `progress.md`, `AGENTS.md`.
+- **Key Improvements & Safety Guards:**
+  - Every outward-facing CLI error envelope (`rl_tool.py`, `tools/check.py`, `tools/install.py`) states what failed plus a concrete next command/remediation; root `--help` documents exit codes (`0`–`3`); `tools/check.py` & `tools/install.py` reconfigure UTF-8 stdio.
+  - Caught unexpected `(OSError, RuntimeError)` in `rl_tool.main()`, `tools/check.py` (`run_checks`, `extra.is_file()`, `main()`), and `tools/install.py` (`main()` root resolution) so zero raw Python tracebacks leak.
+  - Harmonized `_SECRET_PATTERNS` across all 3 tools (quoted/escaped `Bearer` tokens, escaped-quote assignments, `gh[pousr]_`, `sk- >= 12`, `github_pat_`, `AIza`, `AKIA`, `xox[baprs]-`, JWTs, bounded URL-scheme regex dropping quadratic ReDoS from `1.25s` to `0.003s`), added `_redact_secrets` to `tools/check.py:_add_issue`, and added recursive `_redact_value` + `preserve_suffix` budget reservation to `tools/install.py:_error_envelope`.
+  - Added headless 5-state edge handling to `SKILL.md` (non-destructive `ERR_CORRUPT_STATE` recovery warning that `--overwrite` resets all 3 files) and `00-calibrate-and-recon.md` (empty repo `totals.files_scanned == 0` and `truncated: true` scoping).
+- **TDD Cycle:**
+  - RED verified: `tests/test_cli_5states.py` → `Ran 4 tests in 4.201s — FAILED (failures=6)`.
+  - GREEN verified (post-review): `tests/test_cli_5states.py` → `Ran 4 tests in 12.145s — OK`.
+- **Adversarial Read-Only Review (`Contract Adversarial Reviewer`, 2 Rounds + 1 tiny residual LOW closed):**
+  - Round 1 caught `1` HIGH (destructive `--overwrite` corrupt-state remediation wiping `profile.json`/`mastery.json`), `4` MEDIUM (`main()` shadowing empty `--repo`/`--target` + 9 missing `guard_hint`s + `_resolve_state_repo`; quoted/escaped-quote redaction & raw `check._add_issue`; post-append truncation in `install._error_envelope`; test coverage gaps), and `1` LOW (uncaught `extra.is_file()` / `main()` `OSError`/`RuntimeError`). All 6 closed.
+  - Round 2 graded all 6 Round 1 findings `CLOSED` (`0` CRITICAL/HIGH/MEDIUM remaining) and noted `1` LOW (`Bearer` escaped-quote regex); closed immediately across all 3 tools + regression assertions in `tests/test_cli_5states.py`.
+  - Note: An intermediate `tools/check.py --fast` run during parallel subagent review hit a `45s` timeout on `test_rl_sandbox.py` (`61.4s`); uncontended standalone rerun passed cleanly (`50.05s`, `exit 0`).
+- **Fresh Verification Evidence (Post-Fix):**
+  - `python -m compileall -q skills/ tools/ tests/` → `COMPILEALL_RC=0`.
+  - `quick_validate.py` under default Windows encoding and `PYTHONUTF8=1` → `Skill is valid!` (`exit 0` both).
+  - `python tools/check.py --fast` (standalone) → `FAST_CHECK_RC=0 ELAPSED=50.05s` (`ok: true`, `18` files, `6` evals, `76` links, `quick_validate: "passed"`, `7` concurrent modules).
+  - `git diff`: zero edits to `architecture/schemas.md` or existing test files (`tests/test_rl_*.py`, `tests/test_check_tool.py`, `tests/test_install_tool.py`); `.tmp/review-4.2.patch` deleted.
+- **Status:** Slice 4.2 Complete — Ready for Slice 4.3 (Trigger-Accuracy & Behavioral Evaluation Finish Gate).
+- **Commit:** `fix(cli): harden 5-state error actionability, redaction, and fallback envelopes` (this commit).

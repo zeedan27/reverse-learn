@@ -13,6 +13,7 @@ Turn the user's AI-built repository into an active, citation-verified CS-to-Prod
    *(Note: `<skill_dir>` is the installed directory containing this `SKILL.md`.)*
 2. **If `data.initialized` is `true`:** Print a 5-line dashboard from `state show` (`data.state.mode`, `data.state.current_phase` + `data.state.active_module`, `data.state.readiness_score`, `data.state.deadline`, and top-level `data.due_reviews` count / next action), load **only** the active phase file from Section 3, and resume directly. Skipping re-scans preserves multi-day momentum and context.
 3. **If `data.initialized` is `false`:** Load [00-calibrate-and-recon.md](references/phases/00-calibrate-and-recon.md) and start Phase 0.
+4. **If `state show` exits `2` (`ERR_CORRUPT_STATE`):** Never overwrite silently -- report the corrupt file from `error.message` and ask whether to repair it or back up only that file and run `state init --repo .` (warn that `--overwrite` resets all three files).
 
 ## 2. Hard Invariants & Policy Refusals
 1. **Verified Citations Only:** Never invent file paths, line numbers, routes, versions, or counts -- a single fabricated reference breaks interview credibility if the learner quotes it to a panel. Every citation (`` `path/to/file.ext:L10-L25` `` or relative link `#L10-L25`) comes from a real line-numbered read and must pass:

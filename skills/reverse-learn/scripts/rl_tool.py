@@ -198,12 +198,12 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         r"\1[REDACTED]\3",
     ),
     (
-        re.compile(r"(Bearer\s+)(\S+)", re.IGNORECASE),
+        re.compile(r"(?i)(Bearer\s+)(?:\"(?:[^\"\\]|\\.)*(?:\"|$)|'(?:[^'\\]|\\.)*(?:'|$)|\S+)"),
         r"\1[REDACTED]",
     ),
     (
         re.compile(
-            r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}"
+            r"\b(?:gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{12,}"
             r"|AIza[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b"
         ),
         "[REDACTED]",
@@ -270,7 +270,7 @@ class _JSONArgumentParser(argparse.ArgumentParser):
     def error(self, message: str):
         raise RLToolError(
             code="ERR_INVALID_ARGS",
-            message=message,
+            message=f"{message}. Run 'rl_tool.py --help' or 'rl_tool.py <subcommand> --help' for valid usage.",
             exit_code=2,
             details={},
         )
@@ -356,25 +356,25 @@ def _validate_relative_segments(normalized: str) -> None:
         if seg == "..":
             raise RLToolError(
                 "ERR_PATH_OUTSIDE_REPO",
-                f"Path traversal segment rejected: {normalized!r}",
+                f"Path traversal segment rejected: {normalized!r}. Use a relative POSIX path inside the repository root without '..'.",
                 exit_code=2,
             )
         if ":" in seg:
             raise RLToolError(
                 "ERR_UNSAFE_PATH",
-                f"Colon or stream specifier rejected in path: {normalized!r}",
+                f"Colon or stream specifier rejected in path: {normalized!r}. Use a portable relative POSIX path without ':' or alternate data streams.",
                 exit_code=2,
             )
         if seg.endswith((".", " ")):
             raise RLToolError(
                 "ERR_UNSAFE_PATH",
-                f"Trailing dot or space rejected in path: {normalized!r}",
+                f"Trailing dot or space rejected in path: {normalized!r}. Use a valid portable relative POSIX path.",
                 exit_code=2,
             )
         if WINDOWS_RESERVED_RE.match(seg):
             raise RLToolError(
                 "ERR_UNSAFE_PATH",
-                f"Windows reserved device name rejected in path: {normalized!r}",
+                f"Windows reserved device name rejected in path: {normalized!r}. Avoid CON, PRN, AUX, NUL, COM1-9, and LPT1-9.",
                 exit_code=2,
             )
 
@@ -387,23 +387,31 @@ def resolve_safe_path(
 ) -> Path:
     """Resolve raw_path strictly within repo_root with portable safety checks (T-01)."""
     if not isinstance(raw_path, str) or not raw_path.strip():
-        raise RLToolError("ERR_UNSAFE_PATH", "Path must be a non-empty string.", exit_code=2)
+        raise RLToolError(
+            "ERR_UNSAFE_PATH",
+            "Path must be a non-empty string. Provide a relative POSIX path inside the repository root.",
+            exit_code=2,
+        )
     if "\x00" in raw_path:
-        raise RLToolError("ERR_UNSAFE_PATH", "NUL byte rejected in path.", exit_code=2)
+        raise RLToolError(
+            "ERR_UNSAFE_PATH",
+            "NUL byte rejected in path. Provide a portable relative POSIX path without NUL characters.",
+            exit_code=2,
+        )
 
     normalized = raw_path.replace("\\", "/")
     # Reject UNC paths immediately before calling .resolve() to avoid Windows SMB probes.
     if normalized.startswith("//"):
         raise RLToolError(
             "ERR_PATH_OUTSIDE_REPO",
-            f"UNC path rejected: {raw_path!r}",
+            f"UNC path rejected: {raw_path!r}. Use a relative POSIX path inside the repository root.",
             exit_code=2,
         )
     has_drive = bool(WINDOWS_DRIVE_RE.match(normalized))
     if has_drive and (len(normalized) < 3 or normalized[2] != "/"):
         raise RLToolError(
             "ERR_UNSAFE_PATH",
-            f"Windows drive-relative path rejected: {raw_path!r}",
+            f"Windows drive-relative path rejected: {raw_path!r}. Use a relative POSIX path inside the repository root.",
             exit_code=2,
         )
     is_abs = normalized.startswith("/") or has_drive
@@ -411,13 +419,17 @@ def resolve_safe_path(
     try:
         resolved_root = repo_root.resolve()
     except (OSError, RuntimeError) as exc:
-        raise RLToolError("ERR_REPO_NOT_FOUND", f"Invalid repository root: {exc}", exit_code=3) from exc
+        raise RLToolError(
+            "ERR_REPO_NOT_FOUND",
+            f"Invalid repository root: {exc}. Verify the path exists and pass a valid directory to '--repo'.",
+            exit_code=3,
+        ) from exc
 
     if is_abs:
         if not allow_absolute_inside_repo:
             raise RLToolError(
                 "ERR_PATH_OUTSIDE_REPO",
-                f"Absolute path rejected: {raw_path!r}",
+                f"Absolute path rejected: {raw_path!r}. Use a relative POSIX path inside the repository root.",
                 exit_code=2,
             )
         # Check raw segments before resolution so embedded '..' never passes (T-01).
@@ -427,11 +439,15 @@ def resolve_safe_path(
         try:
             resolved_candidate = candidate_input.resolve()
         except (OSError, RuntimeError) as exc:
-            raise RLToolError("ERR_UNSAFE_PATH", f"Cannot resolve path: {exc}", exit_code=2) from exc
+            raise RLToolError(
+                "ERR_UNSAFE_PATH",
+                f"Cannot resolve path: {exc}. Verify the path exists inside the repository root without escaping symlinks.",
+                exit_code=2,
+            ) from exc
         if not resolved_candidate.is_relative_to(resolved_root):
             raise RLToolError(
                 "ERR_PATH_OUTSIDE_REPO",
-                f"Path escapes repository root: {raw_path!r}",
+                f"Path escapes repository root: {raw_path!r}. Use a relative POSIX path inside the repository root.",
                 exit_code=2,
             )
         rel_str = resolved_candidate.relative_to(resolved_root).as_posix()
@@ -443,12 +459,16 @@ def resolve_safe_path(
     try:
         resolved_candidate = candidate_input.resolve()
     except (OSError, RuntimeError) as exc:
-        raise RLToolError("ERR_UNSAFE_PATH", f"Cannot resolve path: {exc}", exit_code=2) from exc
+        raise RLToolError(
+            "ERR_UNSAFE_PATH",
+            f"Cannot resolve path: {exc}. Verify the path exists inside the repository root without escaping symlinks.",
+            exit_code=2,
+        ) from exc
 
     if not resolved_candidate.is_relative_to(resolved_root):
         raise RLToolError(
             "ERR_PATH_OUTSIDE_REPO",
-            f"Path escapes repository root: {raw_path!r}",
+            f"Path escapes repository root: {raw_path!r}. Use a relative POSIX path inside the repository root.",
             exit_code=2,
         )
     # Re-validate resolved relative segments so symlinks cannot target reserved names/ADS.
@@ -536,6 +556,16 @@ def _is_exact_type(value: Any, expected: type | tuple[type, ...]) -> bool:
     return False
 
 
+def _corrupt_state_remediation(source_name: str) -> str:
+    if source_name == ".sandbox.meta":
+        return "Inspect or remove the corrupt .reverse-learn/.sandbox.meta after checking 'rl_tool.py sandbox status --repo <path>'."
+    return (
+        f"Inspect and repair {source_name}, or back up/move only {source_name} and run "
+        "'rl_tool.py state init --repo <path>' to recreate it without losing other files "
+        "('--overwrite' resets all three: profile.json, mastery.json, and state.json)."
+    )
+
+
 def read_json_untrusted(
     path: Path,
     *,
@@ -543,6 +573,7 @@ def read_json_untrusted(
     required_types: dict[str, type | tuple[type, ...]] | None = None,
 ) -> dict[str, Any]:
     """Parse persisted JSON strictly as untrusted input (schemas.md §2.3)."""
+    remediation = _corrupt_state_remediation(path.name)
     try:
         st = os.lstat(path)
     except OSError as exc:
@@ -550,7 +581,7 @@ def read_json_untrusted(
     if st.st_size > MAX_STATE_FILE_BYTES:
         raise RLToolError(
             "ERR_CORRUPT_STATE",
-            f"JSON file {path.name} exceeds maximum allowed size ({MAX_STATE_FILE_BYTES} bytes).",
+            f"JSON file {path.name} exceeds maximum allowed size ({MAX_STATE_FILE_BYTES} bytes). {remediation}",
             exit_code=2,
         )
     try:
@@ -558,7 +589,7 @@ def read_json_untrusted(
     except UnicodeDecodeError as exc:
         raise RLToolError(
             "ERR_CORRUPT_STATE",
-            f"Invalid UTF-8 encoding in {path.name}: {exc}",
+            f"Invalid UTF-8 encoding in {path.name}: {exc}. {remediation}",
             exit_code=2,
         ) from exc
     except OSError as exc:
@@ -573,14 +604,14 @@ def read_json_untrusted(
     except (json.JSONDecodeError, ValueError, RecursionError) as exc:
         raise RLToolError(
             "ERR_CORRUPT_STATE",
-            f"Malformed JSON in {path.name}: {exc}",
+            f"Malformed JSON in {path.name}: {exc}. {remediation}",
             exit_code=2,
         ) from exc
 
     if not isinstance(data, dict):
         raise RLToolError(
             "ERR_CORRUPT_STATE",
-            f"Expected JSON object root in {path.name}.",
+            f"Expected JSON object root in {path.name}. {remediation}",
             exit_code=2,
         )
 
@@ -588,7 +619,7 @@ def read_json_untrusted(
     if isinstance(ver, bool) or not isinstance(ver, int) or ver != expected_version:
         raise RLToolError(
             "ERR_CORRUPT_STATE",
-            f"Unsupported schema_version in {path.name}: expected {expected_version}, got {ver!r}.",
+            f"Unsupported schema_version in {path.name}: expected {expected_version}, got {ver!r}. {remediation}",
             exit_code=2,
         )
 
@@ -597,13 +628,13 @@ def read_json_untrusted(
             if field not in data:
                 raise RLToolError(
                     "ERR_CORRUPT_STATE",
-                    f"Missing required field {field!r} in {path.name}.",
+                    f"Missing required field {field!r} in {path.name}. {remediation}",
                     exit_code=2,
                 )
             if not _is_exact_type(data[field], expected_type):
                 raise RLToolError(
                     "ERR_CORRUPT_STATE",
-                    f"Invalid type for field {field!r} in {path.name}.",
+                    f"Invalid type for field {field!r} in {path.name}. {remediation}",
                     exit_code=2,
                 )
 
@@ -630,14 +661,15 @@ def run_git(
     except subprocess.TimeoutExpired as exc:
         raise RLToolError(
             "ERR_GIT_TIMEOUT",
-            f"git command timed out after {timeout}s: {' '.join(args[:3])}",
+            f"git command timed out after {timeout}s: {' '.join(args[:3])}. "
+            "Treat worktree state as unknown and run 'rl_tool.py sandbox status --repo <path>' before retrying.",
             exit_code=3,
             details={"args": args[:4], "timeout_seconds": timeout},
         ) from exc
     except OSError as exc:
         raise RLToolError(
             "ERR_GIT_FAILED",
-            f"Failed to invoke git: {exc}",
+            f"Failed to invoke git: {exc}. Ensure Git >= 2.25 is installed and available on PATH.",
             exit_code=3,
         ) from exc
 
@@ -646,7 +678,8 @@ def run_git(
     if check and proc.returncode != 0:
         raise RLToolError(
             "ERR_GIT_FAILED",
-            f"git exited {proc.returncode}: {stderr.strip() or stdout.strip()}",
+            f"git exited {proc.returncode}: {stderr.strip() or stdout.strip()}. "
+            "Inspect repository state with 'git status' or 'rl_tool.py sandbox status --repo <path>'.",
             exit_code=3,
             details={"returncode": proc.returncode, "stderr": stderr.strip()},
         )
@@ -1002,7 +1035,7 @@ def _detect_local_git_repo(repo_root: Path) -> bool:
         return False
     try:
         return Path(top).resolve() == repo_root.resolve()
-    except OSError:
+    except (OSError, RuntimeError):
         return False
 
 
@@ -1190,24 +1223,32 @@ def run_recon(repo_path: Path | str) -> dict[str, Any]:
     """Perform deterministic, secret-safe repository reconnaissance (REQ-01, REQ-02, INV-04)."""
     raw_repo = str(repo_path) if not isinstance(repo_path, Path) else str(repo_path)
     if not raw_repo.strip():
-        raise RLToolError("ERR_INVALID_ARGS", "Repository path must be non-empty.", exit_code=2)
+        raise RLToolError(
+            "ERR_INVALID_ARGS",
+            "Repository path must be non-empty. Pass '--repo .' or an existing repository directory path.",
+            exit_code=2,
+        )
     repo_p = Path(raw_repo)
     if not repo_p.exists() or not repo_p.is_dir():
         raise RLToolError(
             "ERR_REPO_NOT_FOUND",
-            f"Repository directory not found: {repo_p}",
+            f"Repository directory not found: {repo_p}. Verify the path exists and pass a valid directory to '--repo'.",
             exit_code=3,
         )
     try:
         repo_root = repo_p.resolve()
     except (OSError, RuntimeError) as exc:
-        raise RLToolError("ERR_REPO_NOT_FOUND", f"Invalid repository root: {exc}", exit_code=3) from exc
+        raise RLToolError(
+            "ERR_REPO_NOT_FOUND",
+            f"Invalid repository root: {exc}. Verify the path exists and pass a valid directory to '--repo'.",
+            exit_code=3,
+        ) from exc
 
     rl_dir = repo_root / ".reverse-learn"
     if os.path.lexists(rl_dir) and _is_reparse_or_symlink(rl_dir):
         raise RLToolError(
             "ERR_PATH_OUTSIDE_REPO",
-            "Refusing to write inside symlinked or junctioned .reverse-learn directory.",
+            "Refusing to write inside symlinked or junctioned .reverse-learn directory. Remove the link and let rl_tool.py create a regular .reverse-learn/ directory.",
             exit_code=2,
         )
     resolve_safe_path(repo_root, ".reverse-learn/recon.json")
@@ -2183,40 +2224,52 @@ def run_verify_cite(
     raw_repo = str(repo_path)
     raw_target = str(target_path)
     if not raw_repo.strip():
-        raise RLToolError("ERR_INVALID_ARGS", "Repository path must be non-empty.", exit_code=2)
+        raise RLToolError(
+            "ERR_INVALID_ARGS",
+            "Repository path must be non-empty. Pass '--repo .' or an existing repository directory path.",
+            exit_code=2,
+        )
     if not raw_target.strip():
-        raise RLToolError("ERR_INVALID_ARGS", "Target path must be non-empty.", exit_code=2)
+        raise RLToolError(
+            "ERR_INVALID_ARGS",
+            "Target path must be non-empty. Pass a .md/.json file or directory inside '--repo' to '--target'.",
+            exit_code=2,
+        )
 
     repo_p = Path(raw_repo)
     if not repo_p.exists() or not repo_p.is_dir():
         raise RLToolError(
             "ERR_REPO_NOT_FOUND",
-            f"Repository directory not found: {repo_p}",
+            f"Repository directory not found: {repo_p}. Verify the path exists and pass a valid directory to '--repo'.",
             exit_code=3,
         )
     try:
         repo_root = repo_p.resolve()
     except (OSError, RuntimeError) as exc:
-        raise RLToolError("ERR_REPO_NOT_FOUND", f"Invalid repository root: {exc}", exit_code=3) from exc
+        raise RLToolError(
+            "ERR_REPO_NOT_FOUND",
+            f"Invalid repository root: {exc}. Verify the path exists and pass a valid directory to '--repo'.",
+            exit_code=3,
+        ) from exc
 
     resolved_target = resolve_safe_path(repo_root, raw_target, allow_absolute_inside_repo=True)
     target_rel = resolved_target.relative_to(repo_root).as_posix()
     if is_secret_filename(raw_target) or is_secret_filename(target_rel):
         raise RLToolError(
             "ERR_UNSAFE_PATH",
-            f"Refusing to scan secret-denylisted target: {raw_target!r}",
+            f"Refusing to scan secret-denylisted target: {raw_target!r}. Pass a study artifact file or directory to '--target'.",
             exit_code=2,
         )
     if not resolved_target.exists():
         raise RLToolError(
             "ERR_INVALID_ARGS",
-            f"Target path not found inside repository: {raw_target!r}",
+            f"Target path not found inside repository: {raw_target!r}. Pass an existing .md/.json file or directory to '--target'.",
             exit_code=2,
         )
     if resolved_target.is_file() and resolved_target.suffix.lower() not in _CITE_EXTS:
         raise RLToolError(
             "ERR_INVALID_ARGS",
-            f"Unsupported artifact extension (expected .md or .json): {target_rel!r}",
+            f"Unsupported artifact extension (expected .md or .json): {target_rel!r}. Pass a .md/.json file or directory to '--target'.",
             exit_code=2,
         )
 
@@ -2243,7 +2296,7 @@ def run_verify_cite(
             except (json.JSONDecodeError, ValueError, RecursionError) as exc:
                 raise RLToolError(
                     "ERR_CORRUPT_STATE",
-                    f"Malformed or excessively nested JSON in artifact {art_rel}: {exc}",
+                    f"Malformed or excessively nested JSON in artifact {art_rel}: {exc}. Fix the JSON syntax in {art_rel} and re-run 'verify-cite'.",
                     exit_code=2,
                 ) from exc
             citations = _extract_json_citations(raw_text)
@@ -2389,7 +2442,8 @@ def run_verify_cite(
     if broken:
         raise RLToolError(
             "ERR_BROKEN_CITATIONS",
-            f"Found {len(broken)} invalid citation(s) in {target_rel}",
+            f"Found {len(broken)} invalid citation(s) in {target_rel}. "
+            "Inspect error.details.broken, fix each citation against the source file and line range, and re-run 'verify-cite'.",
             exit_code=1,
             details={
                 "target": target_rel,
@@ -2453,31 +2507,39 @@ def _is_valid_env_copy_name(name: str) -> bool:
 def _resolve_sandbox_repo(repo_path: Path | str) -> tuple[Path, Path, Path]:
     raw_repo = str(repo_path)
     if not raw_repo.strip():
-        raise RLToolError("ERR_INVALID_ARGS", "Repository path must be non-empty.", exit_code=2)
+        raise RLToolError(
+            "ERR_INVALID_ARGS",
+            "Repository path must be non-empty. Pass '--repo .' or an existing repository directory path.",
+            exit_code=2,
+        )
     repo_p = Path(raw_repo)
     if not repo_p.exists() or not repo_p.is_dir():
         raise RLToolError(
             "ERR_REPO_NOT_FOUND",
-            f"Repository directory not found: {repo_p}",
+            f"Repository directory not found: {repo_p}. Verify the path exists and pass a valid directory to '--repo'.",
             exit_code=3,
         )
     try:
         repo_root = repo_p.resolve()
     except (OSError, RuntimeError) as exc:
-        raise RLToolError("ERR_REPO_NOT_FOUND", f"Invalid repository root: {exc}", exit_code=3) from exc
+        raise RLToolError(
+            "ERR_REPO_NOT_FOUND",
+            f"Invalid repository root: {exc}. Verify the path exists and pass a valid directory to '--repo'.",
+            exit_code=3,
+        ) from exc
 
     rl_dir = repo_root / ".reverse-learn"
     if os.path.lexists(rl_dir):
         if _is_reparse_or_symlink(rl_dir):
             raise RLToolError(
                 "ERR_PATH_OUTSIDE_REPO",
-                "Refusing to operate inside symlinked or junctioned .reverse-learn directory.",
+                "Refusing to operate inside symlinked or junctioned .reverse-learn directory. Remove the link and let rl_tool.py create a regular .reverse-learn/ directory.",
                 exit_code=2,
             )
         if not rl_dir.is_dir():
             raise RLToolError(
                 "ERR_SANDBOX_INVALID",
-                ".reverse-learn exists and is not a directory.",
+                ".reverse-learn exists and is not a directory. Remove or rename the conflicting file and retry.",
                 exit_code=3,
             )
 
@@ -2489,7 +2551,8 @@ def _require_git_repo(repo_root: Path) -> None:
     if not _detect_local_git_repo(repo_root):
         raise RLToolError(
             "ERR_NOT_GIT_REPO",
-            f"Directory is not the root of a local git repository: {repo_root.name}",
+            f"Directory is not the root of a local git repository: {repo_root.name}. "
+            "Run 'git init' and create an initial commit to enable sandbox labs, or use static code-trace labs.",
             exit_code=3,
         )
 
@@ -2556,16 +2619,17 @@ def _verify_valid_sandbox_worktree(repo_root: Path, sandbox_dir: Path) -> None:
     expected_sandbox = repo_root.resolve() / ".reverse-learn" / "sandbox"
 
     # Layer A: Path & Reparse
+    guard_hint = " Refusing destructive operation; inspect .reverse-learn/sandbox and run 'git worktree list'."
     if not os.path.lexists(sandbox_dir):
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Sandbox directory does not exist.",
+            "Sandbox directory does not exist. Run 'rl_tool.py sandbox create --repo <path>' first.",
             exit_code=3,
         )
     if _is_reparse_or_symlink(sandbox_dir) or not sandbox_dir.is_dir():
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Sandbox path is not a regular directory (symlink/junction or non-dir rejected).",
+            "Sandbox path is not a regular directory (symlink/junction or non-dir rejected)." + guard_hint,
             exit_code=3,
         )
     try:
@@ -2573,13 +2637,13 @@ def _verify_valid_sandbox_worktree(repo_root: Path, sandbox_dir: Path) -> None:
     except (OSError, RuntimeError) as exc:
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            f"Cannot resolve sandbox path: {exc}",
+            f"Cannot resolve sandbox path: {exc}." + guard_hint,
             exit_code=3,
         ) from exc
     if _norm_path(resolved_sandbox) != _norm_path(expected_sandbox):
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Sandbox path does not resolve strictly to <repo>/.reverse-learn/sandbox.",
+            "Sandbox path does not resolve strictly to <repo>/.reverse-learn/sandbox." + guard_hint,
             exit_code=3,
         )
 
@@ -2588,7 +2652,7 @@ def _verify_valid_sandbox_worktree(repo_root: Path, sandbox_dir: Path) -> None:
     if not os.path.lexists(dot_git) or _is_reparse_or_symlink(dot_git):
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Sandbox .git pointer file is missing or is a symlink/reparse point.",
+            "Sandbox .git pointer file is missing or is a symlink/reparse point." + guard_hint,
             exit_code=3,
         )
     try:
@@ -2596,19 +2660,19 @@ def _verify_valid_sandbox_worktree(repo_root: Path, sandbox_dir: Path) -> None:
     except OSError as exc:
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            f"Cannot stat sandbox .git pointer file: {exc}",
+            f"Cannot stat sandbox .git pointer file: {exc}." + guard_hint,
             exit_code=3,
         ) from exc
     if not stat.S_ISREG(st.st_mode):
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Sandbox .git must be a regular worktree pointer file, not a directory.",
+            "Sandbox .git must be a regular worktree pointer file, not a directory." + guard_hint,
             exit_code=3,
         )
     if st.st_size > MAX_GITDIR_POINTER_BYTES:
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Sandbox .git pointer file exceeds size bound.",
+            "Sandbox .git pointer file exceeds size bound." + guard_hint,
             exit_code=3,
         )
     try:
@@ -2616,13 +2680,13 @@ def _verify_valid_sandbox_worktree(repo_root: Path, sandbox_dir: Path) -> None:
     except OSError as exc:
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            f"Cannot read sandbox .git pointer file: {exc}",
+            f"Cannot read sandbox .git pointer file: {exc}." + guard_hint,
             exit_code=3,
         ) from exc
     if b"\x00" in raw_ptr:
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Sandbox .git pointer file contains NUL byte.",
+            "Sandbox .git pointer file contains NUL byte." + guard_hint,
             exit_code=3,
         )
     try:
@@ -2630,7 +2694,7 @@ def _verify_valid_sandbox_worktree(repo_root: Path, sandbox_dir: Path) -> None:
     except UnicodeDecodeError as exc:
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Sandbox .git pointer file is not valid UTF-8.",
+            "Sandbox .git pointer file is not valid UTF-8." + guard_hint,
             exit_code=3,
         ) from exc
 
@@ -2638,14 +2702,14 @@ def _verify_valid_sandbox_worktree(repo_root: Path, sandbox_dir: Path) -> None:
     if not first_line.startswith("gitdir:"):
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Sandbox .git pointer file does not start with 'gitdir:'.",
+            "Sandbox .git pointer file does not start with 'gitdir:'." + guard_hint,
             exit_code=3,
         )
     gitdir_raw = first_line[len("gitdir:") :].strip()
     if not gitdir_raw:
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Sandbox .git pointer file has empty gitdir target.",
+            "Sandbox .git pointer file has empty gitdir target." + guard_hint,
             exit_code=3,
         )
     gitdir_path = Path(gitdir_raw)
@@ -2656,7 +2720,7 @@ def _verify_valid_sandbox_worktree(repo_root: Path, sandbox_dir: Path) -> None:
     except (OSError, RuntimeError) as exc:
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            f"Cannot resolve sandbox gitdir target: {exc}",
+            f"Cannot resolve sandbox gitdir target: {exc}." + guard_hint,
             exit_code=3,
         ) from exc
 
@@ -2668,7 +2732,7 @@ def _verify_valid_sandbox_worktree(repo_root: Path, sandbox_dir: Path) -> None:
     ):
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Sandbox gitdir target is not a direct child directory inside <git-common-dir>/worktrees/.",
+            "Sandbox gitdir target is not a direct child directory inside <git-common-dir>/worktrees/." + guard_hint,
             exit_code=3,
         )
 
@@ -2677,7 +2741,7 @@ def _verify_valid_sandbox_worktree(repo_root: Path, sandbox_dir: Path) -> None:
     if not os.path.lexists(back_ptr_file) or _is_reparse_or_symlink(back_ptr_file):
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Worktree back-pointer file (<gitdir>/gitdir) is missing or a symlink.",
+            "Worktree back-pointer file (<gitdir>/gitdir) is missing or a symlink." + guard_hint,
             exit_code=3,
         )
     try:
@@ -2685,20 +2749,20 @@ def _verify_valid_sandbox_worktree(repo_root: Path, sandbox_dir: Path) -> None:
         if not stat.S_ISREG(back_st.st_mode) or back_st.st_size > MAX_GITDIR_POINTER_BYTES:
             raise RLToolError(
                 "ERR_SANDBOX_INVALID",
-                "Worktree back-pointer file (<gitdir>/gitdir) is invalid.",
+                "Worktree back-pointer file (<gitdir>/gitdir) is invalid." + guard_hint,
                 exit_code=3,
             )
         back_raw = back_ptr_file.read_bytes()
     except OSError as exc:
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            f"Cannot read worktree back-pointer file: {exc}",
+            f"Cannot read worktree back-pointer file: {exc}." + guard_hint,
             exit_code=3,
         ) from exc
     if b"\x00" in back_raw:
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Worktree back-pointer file contains NUL byte.",
+            "Worktree back-pointer file contains NUL byte." + guard_hint,
             exit_code=3,
         )
     try:
@@ -2706,13 +2770,13 @@ def _verify_valid_sandbox_worktree(repo_root: Path, sandbox_dir: Path) -> None:
     except UnicodeDecodeError as exc:
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Worktree back-pointer file is not valid UTF-8.",
+            "Worktree back-pointer file is not valid UTF-8." + guard_hint,
             exit_code=3,
         ) from exc
     if not back_text:
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Worktree back-pointer file is empty.",
+            "Worktree back-pointer file is empty." + guard_hint,
             exit_code=3,
         )
     back_path = Path(back_text)
@@ -2722,13 +2786,13 @@ def _verify_valid_sandbox_worktree(repo_root: Path, sandbox_dir: Path) -> None:
         if _norm_path(back_path) != _norm_path(resolved_sandbox / ".git"):
             raise RLToolError(
                 "ERR_SANDBOX_INVALID",
-                "Worktree back-pointer (<gitdir>/gitdir) does not match sandbox .git file.",
+                "Worktree back-pointer (<gitdir>/gitdir) does not match sandbox .git file." + guard_hint,
                 exit_code=3,
             )
     except (OSError, RuntimeError) as exc:
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            f"Cannot resolve worktree back-pointer: {exc}",
+            f"Cannot resolve worktree back-pointer: {exc}." + guard_hint,
             exit_code=3,
         ) from exc
 
@@ -2739,14 +2803,14 @@ def _verify_valid_sandbox_worktree(repo_root: Path, sandbox_dir: Path) -> None:
     if norm_sandbox == norm_root:
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Sandbox path resolves to the main repository root.",
+            "Sandbox path resolves to the main repository root." + guard_hint,
             exit_code=3,
         )
     linked_norms = {_norm_path(wt) for wt in registered[1:]}
     if norm_sandbox not in linked_norms:
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Sandbox directory is not registered as a linked git worktree of this repository.",
+            "Sandbox directory is not registered as a linked git worktree of this repository." + guard_hint,
             exit_code=3,
         )
 
@@ -2974,7 +3038,7 @@ def run_sandbox_create(
     if rc_head != 0 or not GIT_SHA_RE.fullmatch(head_sha):
         raise RLToolError(
             "ERR_UNBORN_HEAD",
-            "Repository has no commits yet (unborn HEAD); create an initial commit first.",
+            "Repository has no commits yet (unborn HEAD). Create an initial commit to enable sandbox labs, or use static code-trace labs.",
             exit_code=3,
         )
 
@@ -2983,12 +3047,12 @@ def run_sandbox_create(
         if _is_reparse_or_symlink(sandbox_dir):
             raise RLToolError(
                 "ERR_SANDBOX_INVALID",
-                "Existing sandbox path is a symlink or junction.",
+                "Existing sandbox path is a symlink or junction. Refusing destructive operation; inspect .reverse-learn/sandbox and run 'git worktree list'.",
                 exit_code=3,
             )
         raise RLToolError(
             "ERR_SANDBOX_EXISTS",
-            f"Sandbox already exists at {SANDBOX_REL_PATH}; remove or reset it first.",
+            f"Sandbox already exists at {SANDBOX_REL_PATH}. Run 'rl_tool.py sandbox status --repo <path>', then 'sandbox reset' or 'sandbox remove' before creating a new one.",
             exit_code=3,
         )
 
@@ -3146,7 +3210,8 @@ def run_sandbox_reset(repo_path: Path | str) -> dict[str, Any]:
     if not isinstance(target_commit, str) or not GIT_SHA_RE.fullmatch(target_commit):
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Unable to determine a valid base commit for sandbox reset (metadata missing or invalid).",
+            "Unable to determine a valid base commit for sandbox reset (metadata missing or invalid). "
+            "Run 'rl_tool.py sandbox remove --repo <path>' and create a fresh sandbox.",
             exit_code=3,
         )
 
@@ -3154,7 +3219,8 @@ def run_sandbox_reset(repo_path: Path | str) -> dict[str, Any]:
     if rc_type != 0 or out_type.strip() != "commit":
         raise RLToolError(
             "ERR_SANDBOX_INVALID",
-            "Sandbox base commit is missing or is not a valid commit object.",
+            "Sandbox base commit is missing or is not a valid commit object. "
+            "Run 'rl_tool.py sandbox remove --repo <path>' and create a fresh sandbox.",
             exit_code=3,
         )
 
@@ -3477,7 +3543,14 @@ def _resolve_home_dir(home_dir: Path | str | None = None) -> Path:
                 )
             raw = env_val
         else:
-            raw = str(Path.home() / ".reverse-learn")
+            try:
+                raw = str(Path.home() / ".reverse-learn")
+            except (OSError, RuntimeError) as exc:
+                raise RLToolError(
+                    "ERR_IO_FAILED",
+                    f"Unable to determine user home directory: {exc}. Pass '--home-dir <path>' or set {REVERSE_LEARN_HOME_ENV}.",
+                    exit_code=3,
+                ) from exc
 
     if "\x00" in raw:
         raise RLToolError("ERR_UNSAFE_PATH", "NUL byte rejected in home directory path.", exit_code=2)
@@ -3511,31 +3584,39 @@ def _resolve_home_dir(home_dir: Path | str | None = None) -> Path:
 def _resolve_state_repo(repo_path: Path | str) -> tuple[Path, Path]:
     raw_repo = str(repo_path)
     if not raw_repo.strip():
-        raise RLToolError("ERR_INVALID_ARGS", "Repository path must be non-empty.", exit_code=2)
+        raise RLToolError(
+            "ERR_INVALID_ARGS",
+            "Repository path must be non-empty. Pass '--repo .' or an existing repository directory path.",
+            exit_code=2,
+        )
     repo_p = Path(raw_repo)
     if not repo_p.exists() or not repo_p.is_dir():
         raise RLToolError(
             "ERR_REPO_NOT_FOUND",
-            f"Repository directory not found: {repo_p}",
+            f"Repository directory not found: {repo_p}. Verify the path exists and pass a valid directory to '--repo'.",
             exit_code=3,
         )
     try:
         repo_root = repo_p.resolve()
     except (OSError, RuntimeError) as exc:
-        raise RLToolError("ERR_REPO_NOT_FOUND", f"Invalid repository root: {exc}", exit_code=3) from exc
+        raise RLToolError(
+            "ERR_REPO_NOT_FOUND",
+            f"Invalid repository root: {exc}. Verify the path exists and pass a valid directory to '--repo'.",
+            exit_code=3,
+        ) from exc
 
     rl_dir = repo_root / ".reverse-learn"
     if os.path.lexists(rl_dir):
         if _is_reparse_or_symlink(rl_dir):
             raise RLToolError(
                 "ERR_PATH_OUTSIDE_REPO",
-                "Refusing to operate inside symlinked or junctioned .reverse-learn directory.",
+                "Refusing to operate inside symlinked or junctioned .reverse-learn directory. Remove the link and let rl_tool.py create a regular .reverse-learn/ directory.",
                 exit_code=2,
             )
         if not rl_dir.is_dir():
             raise RLToolError(
                 "ERR_CORRUPT_STATE",
-                ".reverse-learn exists and is not a directory.",
+                ".reverse-learn exists and is not a directory. Remove or rename the conflicting file and retry.",
                 exit_code=2,
             )
     return repo_root, rl_dir
@@ -3880,7 +3961,7 @@ def run_state_update(
     if not has_any_update:
         raise RLToolError(
             "ERR_INVALID_ARGS",
-            "No update flags provided for 'state update'.",
+            "No update flags provided for 'state update'. Pass at least one update flag (run 'rl_tool.py state update --help' to list options).",
             exit_code=2,
         )
 
@@ -3891,7 +3972,7 @@ def run_state_update(
     if existing_state is None:
         raise RLToolError(
             "ERR_INVALID_ARGS",
-            "Repository state is not initialized; run 'state init' first.",
+            "Repository state is not initialized. Run 'rl_tool.py state init --repo <path>' first.",
             exit_code=2,
         )
     mastery = _load_home_json(resolved_home, "mastery.json", _validate_mastery_dict)
@@ -4003,7 +4084,7 @@ def run_state_update(
             if mod_id not in modules_by_id:
                 raise RLToolError(
                     "ERR_SCHEMA_INVALID",
-                    f"Cannot unlock unknown module {mod_id!r}; register it first.",
+                    f"Cannot unlock unknown module {mod_id!r}; register it first with '--register-module <id:tier:title>'.",
                     exit_code=2,
                 )
             if modules_by_id[mod_id]["status"] == "locked":
@@ -4023,7 +4104,7 @@ def run_state_update(
             if mod_id not in modules_by_id:
                 raise RLToolError(
                     "ERR_SCHEMA_INVALID",
-                    f"Cannot complete unknown module {mod_id!r}; register it first.",
+                    f"Cannot complete unknown module {mod_id!r}; register it first with '--register-module <id:tier:title>'.",
                     exit_code=2,
                 )
             score_val = _parse_unit_float(score_raw, "module score")
@@ -4118,15 +4199,21 @@ def _build_parser() -> _JSONArgumentParser:
     parser = _JSONArgumentParser(
         prog="rl_tool.py",
         description="Deterministic local CLI helpers for the reverse-learn skill.",
+        epilog="Exit codes: 0=ok, 1=validation failed, 2=invalid/unsafe/corrupt input, 3=environment/git/IO error.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_recon = sub.add_parser("recon", help="Scan a repository and emit .reverse-learn/recon.json.")
+    p_recon = sub.add_parser(
+        "recon",
+        help="Scan a repository and emit .reverse-learn/recon.json.",
+        description="Scan a repository deterministically without opening secret files.",
+    )
     p_recon.add_argument("--repo", required=True, help="Path to target repository.")
 
     p_verify = sub.add_parser(
         "verify-cite",
         help="Verify source citations inside .md/.json artifacts (read-only).",
+        description="Verify source citations in .md/.json artifacts without modifying the repository.",
     )
     p_verify.add_argument("--repo", required=True, help="Path to target repository.")
     p_verify.add_argument("--target", required=True, help="Artifact file or directory inside repository.")
@@ -4214,21 +4301,23 @@ def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     command = raw_argv[0] if raw_argv and not raw_argv[0].startswith("-") else "cli"
 
+    empty_repo_msg = "Repository path must be non-empty. Pass '--repo .' or an existing repository directory path."
+    empty_target_msg = "Target path must be non-empty. Pass a .md/.json file or directory inside '--repo' to '--target'."
     try:
         parser = _build_parser()
         args = parser.parse_args(raw_argv)
         command = args.command
         if command == "recon":
             if not args.repo or not args.repo.strip():
-                raise RLToolError("ERR_INVALID_ARGS", "Repository path must be non-empty.", exit_code=2)
+                raise RLToolError("ERR_INVALID_ARGS", empty_repo_msg, exit_code=2)
             data = run_recon(args.repo)
             _emit({"ok": True, "command": command, "data": data})
             return 0
         if command == "verify-cite":
             if not args.repo or not args.repo.strip():
-                raise RLToolError("ERR_INVALID_ARGS", "Repository path must be non-empty.", exit_code=2)
+                raise RLToolError("ERR_INVALID_ARGS", empty_repo_msg, exit_code=2)
             if not args.target or not args.target.strip():
-                raise RLToolError("ERR_INVALID_ARGS", "Target path must be non-empty.", exit_code=2)
+                raise RLToolError("ERR_INVALID_ARGS", empty_target_msg, exit_code=2)
             data = run_verify_cite(
                 args.repo,
                 args.target,
@@ -4239,7 +4328,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if command == "sandbox":
             if not args.repo or not args.repo.strip():
-                raise RLToolError("ERR_INVALID_ARGS", "Repository path must be non-empty.", exit_code=2)
+                raise RLToolError("ERR_INVALID_ARGS", empty_repo_msg, exit_code=2)
             sb_action = args.sandbox_action
             if sb_action == "create":
                 data = run_sandbox_create(
@@ -4259,7 +4348,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if command == "state":
             if not args.repo or not args.repo.strip():
-                raise RLToolError("ERR_INVALID_ARGS", "Repository path must be non-empty.", exit_code=2)
+                raise RLToolError("ERR_INVALID_ARGS", empty_repo_msg, exit_code=2)
             st_action = args.state_action
             if st_action == "init":
                 data = run_state_init(
@@ -4316,6 +4405,24 @@ def main(argv: list[str] | None = None) -> int:
             }
         )
         return exc.exit_code
+    except (OSError, RuntimeError) as exc:
+        wrapped = RLToolError(
+            "ERR_IO_FAILED",
+            f"Unexpected filesystem or runtime error: {exc}. Verify paths/permissions and retry.",
+            exit_code=3,
+        )
+        _emit(
+            {
+                "ok": False,
+                "command": command,
+                "error": {
+                    "code": wrapped.code,
+                    "message": wrapped.message,
+                    "details": wrapped.details,
+                },
+            }
+        )
+        return wrapped.exit_code
 
 
 if __name__ == "__main__":

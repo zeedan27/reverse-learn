@@ -237,7 +237,7 @@
     - **Zero internal spec-ID leakage in learner-facing payloads (`scope/SKILL.md` §4.2):** verify templates (`SYLLABUS`, `DECISION_CARD`, `DEFENSE_SHEET`) and learner-facing outputs (5-line resume dashboard, 8-line Repo Anatomy Snapshot, "Say It Like a Hired Junior Engineer" answers) read cleanly for a CS graduate without raw internal spec codes (`T-01`, `REQ-04`, `INV-01`, `AUDIT-D01`).
     - **Cross-platform path & command precision:** verify every CLI snippet uses quoted `"<skill_dir>/scripts/rl_tool.py"`, consistent forward-slash citation examples, unambiguous `data.state.*` vs. top-level `data.*` JSON paths, and zero broken relative Markdown links.
     - **Hard budget compliance:** confirm every file retains comfortable headroom inside `architecture/schemas.md` §1.1 line caps (`SKILL.md <= 100` strictly ASCII-only UTF-8 no-BOM, phases `<= 140`, bridges/workflows/resources `<= 250` with TOCs, templates within caps).
-- [ ] **4.2 CLI Output, Error Actionability & Headless 5-State Completeness Audit (`scope/SKILL.md` §§4.2, 4.5):**
+- [x] **4.2 CLI Output, Error Actionability & Headless 5-State Completeness Audit (`scope/SKILL.md` §§4.2, 4.5):**
   - Audit all outward-facing CLI JSON envelopes, `--help` descriptions, and error messages across `skills/reverse-learn/scripts/rl_tool.py`, `tools/check.py`, and `tools/install.py`:
     - Ensure every `error.message` states *what failed* and *the concrete next command/remediation* (zero raw tracebacks, zero unredacted secrets, consistent forward-slash relative paths in citations and reports, clean Windows/POSIX path display).
   - Verify headless **5-State Completeness** across CLI + Phase runbooks (fixing any silent gap with seam-first TDD regression tests):

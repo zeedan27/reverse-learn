@@ -1,20 +1,20 @@
 # Tooling & CI SOP (`tools/check.py`, `tools/install.py`)
 
-> **Status:** Active (Cycle 1 — Phase 3, Slice 3.9).
+> **Status:** Active (Cycle 1 — Phase 4, Slice 4.2 Polished).
 > **Contract Authority:** [schemas.md](./schemas.md) §§1.1–1.2, 2.1–2.2, 2.5, and `REQ-07`.
 
 ## 1. Canonical Quality Gate (`tools/check.py`)
 
 ### 1.1 CLI Signature & Output Envelopes
 - **CLI Signature:** `python tools/check.py [--fast] [--lint-only]`
-  - Runtime: Python `>= 3.10` stdlib only (`0` third-party imports).
+  - Runtime: Python `>= 3.10` stdlib only (`0` third-party imports); reconfigures `stdout`/`stderr` to UTF-8 on startup.
   - Public Python seam: `run_checks(repo_root: Path, *, fast: bool = False, lint_only: bool = False) -> tuple[int, dict[str, Any]]` and `main(argv: list[str] | None = None, repo_root: Path | None = None) -> int`.
 - **Stdout JSON Envelope (`schemas.md` §§2.1–2.2):**
   - Success (`exit 0`):
     ```json
     {"ok": true, "command": "check", "data": {"mode": "full|fast|lint-only", "checks": {}}}
     ```
-  - Check failure (`exit 1`):
+  - Check failure (`exit 1`, message points to `error.details.issues` and `python tools/check.py`):
     ```json
     {
       "ok": false,
@@ -26,10 +26,11 @@
       }
     }
     ```
-  - Invalid CLI usage (`exit 2`):
+  - Invalid CLI usage (`exit 2`, message redacted/truncated with `--help` hint):
     ```json
     {"ok": false, "command": "check", "error": {"code": "ERR_INVALID_ARGS", "message": "...", "details": {}}}
     ```
+  - Unexpected filesystem/runtime error (`exit 3`, e.g. `repo_root.resolve()` raising `OSError`/`RuntimeError`): `ERR_IO_FAILED` JSON envelope with redacted message (zero raw tracebacks). Directory scan `OSError`s inside `skill_dir`/`tests/` are recorded as structured issues.
 - **Mode Precedence:** `--lint-only` sets `mode = "lint-only"` (skips `unittest`, even if `--fast` is also supplied); `--fast` sets `mode = "fast"`; default sets `mode = "full"`.
 
 ### 1.2 Deterministic Checks `(1)`–`(5)`
@@ -71,7 +72,7 @@
 ### 1.3 Security & Subprocess Boundaries
 - All subprocess calls use `shell=False`, explicit `cwd=repo_root`, bounded timeouts (`7s` validator/compileall in `--fast` mode or `15s` otherwise; `45s` fast test module; `180s` full test suite — deliberate test-runner exception to `rl_tool.py`'s `INV-03` `15s` git-subprocess bound), and UTF-8 decoding with replacement.
 - Worst-case `--fast` sequential budget (`7s` `quick_validate` + `7s` `compileall` + `45s` concurrent test batch = `59s`) stays strictly inside `.agents/hooks.json`'s `typecheck-at-stop` `timeout: 60`.
-- Captured error snippets (including `OSError`/`TimeoutExpired` messages) are truncated to `<= 4,000` chars and passed through secret-pattern redaction before entering JSON output.
+- Captured error snippets (including `OSError`/`TimeoutExpired` messages and CLI usage errors) are truncated to `<= 4,000` chars and passed through harmonized secret-pattern redaction (private keys, bare `Bearer` tokens, key/secret/token/password assignments including unclosed quotes, `sk-`/`gh[pousr]_`/`github_pat_`/`AIza`/`AKIA`/`xox[baprs]-` tokens, JWTs, and URL credentials) before entering JSON output.
 - `.agents/hooks.json` `typecheck-at-stop` automatically invokes `python tools/check.py --fast` once `tools/check.py` exists (`timeout: 60`).
 
 ---
@@ -80,7 +81,7 @@
 
 ### 2.1 CLI Signature, Public Seams & Envelopes
 - **CLI Signature:** `python tools/install.py [--target antigravity|claude|all] [--mode link|copy] [--dest-root <custom_dir>] [--uninstall] [--verify]`
-  - Runtime: Python `>= 3.10` stdlib only (`0` third-party imports).
+  - Runtime: Python `>= 3.10` stdlib only (`0` third-party imports); reconfigures `stdout`/`stderr` to UTF-8 on startup.
   - Public Python seams: `run_install(repo_root: Path, *, target: str | None = None, mode: str = "link", dest_root: Path | None = None, uninstall: bool = False, verify: bool = False) -> tuple[int, dict[str, Any]]` and `main(argv: list[str] | None = None, repo_root: Path | None = None) -> int`.
 - **Target Resolution:**
   - When `--dest-root` is omitted, `--target` defaults to `"all"`:
@@ -98,8 +99,9 @@
     ```json
     {"ok": true, "command": "install", "data": {"action": "install|uninstall", "mode": "link|copy|null", "source": "...", "verified": true, "results": []}}
     ```
-  - Invalid usage / unsafe path / source validation failure (`exit 2`): `ERR_INVALID_ARGS`, `ERR_UNSAFE_PATH`, `ERR_SCHEMA_INVALID`.
-  - Filesystem or link-creation failure (`exit 3`): `ERR_IO_FAILED`.
+  - Invalid usage / unsafe path / source validation failure (`exit 2`, with `--help` or concrete remediation hints): `ERR_INVALID_ARGS`, `ERR_UNSAFE_PATH`, `ERR_SCHEMA_INVALID`.
+  - Filesystem or link-creation failure (`exit 3`, reserving budget before appending partial-operation guidance when `details.completed_results` is non-empty so truncation never drops the recovery hint): `ERR_IO_FAILED`.
+  - `_error_envelope` recursively redacts strings inside `error.details` using the same harmonized secret-pattern set (including quoted `Bearer` tokens, escaped quotes, `gh[pousr]_`, `sk-` `>= 12` chars, and bounded URL scheme regexes).
 
 ### 2.2 Pre-Validation, Link/Copy & Uninstall Safety Rules
 1. **Fail-Closed Pre-Validation (Before Any Filesystem Mutation):**

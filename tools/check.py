@@ -84,19 +84,37 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         "[REDACTED_PRIVATE_KEY]",
     ),
     (
-        re.compile(r"(?i)\b(authorization\s*[:=]\s*bearer\s+)[^\s\"'`,;]+"),
+        re.compile(
+            r"(?i)\b(authorization\s*[:=]\s*bearer\s+)(?:\"(?:[^\"\\]|\\.)*(?:\"|$)|'(?:[^'\\]|\\.)*(?:'|$)|[^\s\"'`,;]+)"
+        ),
         r"\1[REDACTED]",
     ),
     (
-        re.compile(r"(?i)\b((?:[A-Z0-9_]*_)?(?:api[_-]?key|secret|token|password|passwd))\s*([:=])\s*(?:\"[^\"]*\"|'[^']*'|[^\s\"'`,;]+)"),
+        re.compile(
+            r"(?i)\b(bearer\s+)(?:\"(?:[^\"\\]|\\.)*(?:\"|$)|'(?:[^'\\]|\\.)*(?:'|$)|[^\s\"'`,;]+)"
+        ),
+        r"\1[REDACTED]",
+    ),
+    (
+        re.compile(
+            r"(?i)\b((?:[A-Z0-9_]*_)?(?:api[_-]?key|secret|token|password|passwd))\s*([:=])\s*"
+            r"(?:\"(?:[^\"\\]|\\.)*(?:\"|$)|'(?:[^'\\]|\\.)*(?:'|$)|[^\s\"'`,;]+)"
+        ),
         r"\1\2[REDACTED]",
     ),
     (
-        re.compile(r"\b(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{12,}|AKIA[0-9A-Z]{16})\b"),
+        re.compile(
+            r"\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{20,}"
+            r"|AIza[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b"
+        ),
         "[REDACTED_TOKEN]",
     ),
     (
-        re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]*:)[^@\s/]+(@)"),
+        re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
+        "[REDACTED_TOKEN]",
+    ),
+    (
+        re.compile(r"([A-Za-z][A-Za-z0-9+.-]{0,15}://[^/\s:@]*:)[^@\s/]+(@)"),
         r"\1[REDACTED]\2",
     ),
 )
@@ -126,6 +144,16 @@ def _truncate_snippet(text: str, limit: int = MAX_ERROR_SNIPPET_CHARS) -> str:
     return cleaned[: max(0, limit - len(marker))] + marker
 
 
+def _configure_stdio_utf8() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
 def _utf8_env(base: dict[str, str] | None = None) -> dict[str, str]:
     env = dict(os.environ if base is None else base)
     env["PYTHONUTF8"] = "1"
@@ -153,7 +181,7 @@ def _is_within_root(path: Path, root_resolved: Path) -> bool:
 
 
 def _add_issue(issues: list[dict[str, str]], check: str, path: str, message: str) -> None:
-    issues.append({"check": check, "path": path, "message": message})
+    issues.append({"check": check, "path": path, "message": _redact_secrets(message)})
 
 
 def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -554,14 +582,24 @@ def _check_layout_and_budgets(
                 )
 
     # Scan any additional entries for symlinks/reparse points and .md / .json UTF-8 hygiene
-    for extra in sorted(skill_dir.rglob("*")):
+    try:
+        extras = sorted(skill_dir.rglob("*"))
+    except OSError as exc:
+        _add_issue(issues, check, "skills/reverse-learn", f"Unable to scan skill directory: {_truncate_snippet(str(exc))}")
+        extras = []
+    for extra in extras:
         if "__pycache__" in extra.parts:
             continue
         rel = extra.relative_to(skill_dir).as_posix()
         if _is_reparse_or_symlink(extra):
             _add_issue(issues, check, f"skills/reverse-learn/{rel}", "Symlink/reparse point disallowed inside skill package")
             continue
-        if not extra.is_file():
+        try:
+            is_reg_file = extra.is_file()
+        except OSError as exc:
+            _add_issue(issues, check, f"skills/reverse-learn/{rel}", f"Unable to inspect path: {_truncate_snippet(str(exc))}")
+            continue
+        if not is_reg_file:
             continue
         if rel in REQUIRED_FILES_AND_BUDGETS:
             continue
@@ -844,9 +882,13 @@ def _check_markdown_links(
                 slug_cache[md_path] = set()
         return slug_cache[md_path]
 
-    md_files = sorted(
-        p for p in skill_dir.rglob("*.md") if "__pycache__" not in p.parts and p.is_file() and not _is_reparse_or_symlink(p)
-    )
+    try:
+        md_files = sorted(
+            p for p in skill_dir.rglob("*.md") if "__pycache__" not in p.parts and p.is_file() and not _is_reparse_or_symlink(p)
+        )
+    except OSError as exc:
+        _add_issue(issues, check, "skills/reverse-learn", f"Unable to scan markdown files: {_truncate_snippet(str(exc))}")
+        return {"passed": False, "links_checked": 0}
     for md_path in md_files:
         rel_label = f"skills/reverse-learn/{md_path.relative_to(skill_dir).as_posix()}"
         try:
@@ -982,12 +1024,18 @@ def _check_unittest(
     else:
         child_env.pop("RL_FAST_CHECK", None)
 
-    top_level_files = sorted(p for p in tests_dir.iterdir() if p.is_file() and p.name.startswith("test_") and p.name.endswith(".py"))
-    has_nested_tests = any(
-        p.is_file() and p.parent != tests_dir and p.name.startswith("test_") and p.name.endswith(".py")
-        for p in tests_dir.rglob("test_*.py")
-        if "__pycache__" not in p.parts
-    )
+    try:
+        top_level_files = sorted(
+            p for p in tests_dir.iterdir() if p.is_file() and p.name.startswith("test_") and p.name.endswith(".py")
+        )
+        has_nested_tests = any(
+            p.is_file() and p.parent != tests_dir and p.name.startswith("test_") and p.name.endswith(".py")
+            for p in tests_dir.rglob("test_*.py")
+            if "__pycache__" not in p.parts
+        )
+    except OSError as exc:
+        _add_issue(issues, check, "tests", f"Unable to scan tests/ directory: {_truncate_snippet(str(exc))}")
+        return {"passed": False, "skipped": False, "fast": fast, "modules_run": 0}
 
     if fast and len(top_level_files) > 1 and not has_nested_tests:
         max_workers = min(4, len(top_level_files))
@@ -1025,7 +1073,20 @@ def _check_unittest(
 def run_checks(repo_root: Path, *, fast: bool = False, lint_only: bool = False) -> tuple[int, dict[str, Any]]:
     mode = "lint-only" if lint_only else ("fast" if fast else "full")
     short_timeout = SUBPROCESS_TIMEOUT_SHORT_FAST if fast else SUBPROCESS_TIMEOUT_SHORT
-    root = repo_root.resolve()
+    try:
+        root = repo_root.resolve()
+    except (OSError, RuntimeError) as exc:
+        return 3, {
+            "ok": False,
+            "command": "check",
+            "error": {
+                "code": "ERR_IO_FAILED",
+                "message": _truncate_snippet(
+                    f"Unable to resolve repository root: {exc}. Verify the working directory and retry."
+                ),
+                "details": {},
+            },
+        }
     skills_parent = root / "skills"
     skill_dir = root / SKILL_REL_DIR
     issues: list[dict[str, str]] = []
@@ -1071,7 +1132,10 @@ def run_checks(repo_root: Path, *, fast: bool = False, lint_only: bool = False) 
         "command": "check",
         "error": {
             "code": "ERR_CHECK_FAILED",
-            "message": f"Quality gate failed with {len(issues)} issue(s) in {mode} mode",
+            "message": (
+                f"Quality gate failed with {len(issues)} issue(s) in {mode} mode. "
+                "Fix the items in error.details.issues and re-run 'python tools/check.py'."
+            ),
             "details": {
                 "mode": mode,
                 "checks": checks,
@@ -1082,7 +1146,12 @@ def run_checks(repo_root: Path, *, fast: bool = False, lint_only: bool = False) 
 
 
 def main(argv: list[str] | None = None, repo_root: Path | None = None) -> int:
-    parser = _CheckArgumentParser(prog="check.py", description="Canonical quality gate for reverse-learn.")
+    _configure_stdio_utf8()
+    parser = _CheckArgumentParser(
+        prog="check.py",
+        description="Canonical quality gate for reverse-learn.",
+        epilog="Exit codes: 0=all checks passed, 1=quality gate failed, 2=invalid CLI arguments, 3=IO/runtime error.",
+    )
     parser.add_argument("--fast", action="store_true", help="Run fast checks with RL_FAST_CHECK=1 and concurrent test modules.")
     parser.add_argument("--lint-only", action="store_true", help="Run static/lint/compile checks only (skip unittest).")
 
@@ -1094,15 +1163,29 @@ def main(argv: list[str] | None = None, repo_root: Path | None = None) -> int:
             "command": "check",
             "error": {
                 "code": "ERR_INVALID_ARGS",
-                "message": str(exc),
+                "message": _truncate_snippet(f"{exc}. Run 'python tools/check.py --help' for valid options."),
                 "details": {},
             },
         }
         sys.stdout.write(json.dumps(envelope, indent=2) + "\n")
         return 2
 
-    target_root = Path(__file__).resolve().parents[1] if repo_root is None else repo_root
-    rc, envelope = run_checks(target_root, fast=bool(args.fast), lint_only=bool(args.lint_only))
+    try:
+        target_root = Path(__file__).resolve().parents[1] if repo_root is None else repo_root
+        rc, envelope = run_checks(target_root, fast=bool(args.fast), lint_only=bool(args.lint_only))
+    except (OSError, RuntimeError) as exc:
+        rc = 3
+        envelope = {
+            "ok": False,
+            "command": "check",
+            "error": {
+                "code": "ERR_IO_FAILED",
+                "message": _truncate_snippet(
+                    f"Unexpected filesystem or runtime error: {exc}. Verify paths/permissions and retry."
+                ),
+                "details": {},
+            },
+        }
     sys.stdout.write(json.dumps(envelope, indent=2) + "\n")
     return rc
 

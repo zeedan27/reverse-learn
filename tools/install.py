@@ -59,21 +59,37 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         "[REDACTED_PRIVATE_KEY]",
     ),
     (
-        re.compile(r"(?i)\b(authorization\s*[:=]\s*bearer\s+)[^\s\"'`,;]+"),
+        re.compile(
+            r"(?i)\b(authorization\s*[:=]\s*bearer\s+)(?:\"(?:[^\"\\]|\\.)*(?:\"|$)|'(?:[^'\\]|\\.)*(?:'|$)|[^\s\"'`,;]+)"
+        ),
         r"\1[REDACTED]",
     ),
     (
         re.compile(
-            r"(?i)\b((?:[A-Z0-9_]*_)?(?:api[_-]?key|secret|token|password|passwd))\s*([:=])\s*(?:\"[^\"]*(?:\"|$)|'[^']*(?:'|$)|[^\s\"'`,;]+)"
+            r"(?i)\b(bearer\s+)(?:\"(?:[^\"\\]|\\.)*(?:\"|$)|'(?:[^'\\]|\\.)*(?:'|$)|[^\s\"'`,;]+)"
+        ),
+        r"\1[REDACTED]",
+    ),
+    (
+        re.compile(
+            r"(?i)\b((?:[A-Z0-9_]*_)?(?:api[_-]?key|secret|token|password|passwd))\s*([:=])\s*"
+            r"(?:\"(?:[^\"\\]|\\.)*(?:\"|$)|'(?:[^'\\]|\\.)*(?:'|$)|[^\s\"'`,;]+)"
         ),
         r"\1\2[REDACTED]",
     ),
     (
-        re.compile(r"\b(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{12,}|AKIA[0-9A-Z]{16})\b"),
+        re.compile(
+            r"\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{20,}"
+            r"|AIza[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b"
+        ),
         "[REDACTED_TOKEN]",
     ),
     (
-        re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]*:)[^@\s/]+(@)"),
+        re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
+        "[REDACTED_TOKEN]",
+    ),
+    (
+        re.compile(r"([A-Za-z][A-Za-z0-9+.-]{0,15}://[^/\s:@]*:)[^@\s/]+(@)"),
         r"\1[REDACTED]\2",
     ),
 )
@@ -119,6 +135,28 @@ def _truncate_snippet(text: str, limit: int = MAX_ERROR_SNIPPET_CHARS) -> str:
         return cleaned
     marker = "...[TRUNCATED]"
     return cleaned[: max(0, limit - len(marker))] + marker
+
+
+def _redact_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return _redact_secrets(value)
+    if isinstance(value, list):
+        return [_redact_value(item) for item in value]
+    if isinstance(value, tuple):
+        return [_redact_value(item) for item in value]
+    if isinstance(value, dict):
+        return {str(k): _redact_value(v) for k, v in value.items()}
+    return value
+
+
+def _configure_stdio_utf8() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
 
 
 def _utf8_env(*, no_bytecode: bool = False) -> dict[str, str]:
@@ -547,12 +585,20 @@ def _validate_source_package(repo_root: Path) -> Path:
     scripts_dir = source_resolved / "scripts"
     scripts_st = _lstat_or_none(scripts_dir)
     if scripts_st is None or _is_reparse_or_symlink_stat(scripts_st) or not stat.S_ISDIR(scripts_st.st_mode):
-        raise _InstallError(2, "ERR_SCHEMA_INVALID", f"Source scripts/ directory missing or unsafe: {scripts_dir}")
+        raise _InstallError(
+            2,
+            "ERR_SCHEMA_INVALID",
+            f"Source scripts/ directory missing or unsafe: {scripts_dir}. Run 'python tools/check.py --lint-only' to inspect skill package issues.",
+        )
 
     rl_tool = scripts_dir / "rl_tool.py"
     rl_st = _lstat_or_none(rl_tool)
     if rl_st is None or _is_reparse_or_symlink_stat(rl_st) or not stat.S_ISREG(rl_st.st_mode):
-        raise _InstallError(2, "ERR_SCHEMA_INVALID", f"Source scripts/rl_tool.py missing or unsafe: {rl_tool}")
+        raise _InstallError(
+            2,
+            "ERR_SCHEMA_INVALID",
+            f"Source scripts/rl_tool.py missing or unsafe: {rl_tool}. Run 'python tools/check.py --lint-only' to inspect skill package issues.",
+        )
 
     def _on_walk_error(err: OSError) -> None:
         raise _InstallError(3, "ERR_IO_FAILED", f"Unable to scan source directory: {err}") from err
@@ -706,7 +752,7 @@ def _classify_existing_target(dest_path: Path) -> str:
         raise _InstallError(
             2,
             "ERR_UNSAFE_PATH",
-            f"Refusing to modify directory without a regular SKILL.md: {dest_path}",
+            f"Refusing to modify directory without a regular SKILL.md: {dest_path}. Move or remove the directory manually, or pass a different --dest-root.",
         )
     try:
         if skill_st.st_size > MAX_SKILL_MD_BYTES:
@@ -720,14 +766,14 @@ def _classify_existing_target(dest_path: Path) -> str:
         raise _InstallError(
             2,
             "ERR_UNSAFE_PATH",
-            f"Refusing to modify directory with invalid SKILL.md ({exc}): {dest_path}",
+            f"Refusing to modify directory with invalid SKILL.md ({exc}): {dest_path}. Inspect or remove it manually, or pass a different --dest-root.",
         ) from exc
     name = fm.get("name")
     if not isinstance(name, str) or name.strip() != SKILL_NAME:
         raise _InstallError(
             2,
             "ERR_UNSAFE_PATH",
-            f"Refusing to modify directory belonging to another skill ({name!r}): {dest_path}",
+            f"Refusing to modify directory belonging to another skill ({name!r}): {dest_path}. Choose a different --dest-root or remove the conflicting skill manually.",
         )
     return "safe_copy_dir"
 
@@ -1035,14 +1081,26 @@ def _verify_installed(dest_path: Path, *, mode: str) -> None:
         raise _InstallError(3, "ERR_IO_FAILED", f"Installed rl_tool.py --help exited {proc.returncode}: {detail}")
 
 
-def _error_envelope(error_code: str, message: str, details: dict[str, Any] | None = None) -> dict[str, Any]:
+def _error_envelope(
+    error_code: str,
+    message: str,
+    details: dict[str, Any] | None = None,
+    *,
+    preserve_suffix: str = "",
+) -> dict[str, Any]:
+    if preserve_suffix:
+        safe_suffix = _redact_secrets(preserve_suffix)
+        base_budget = max(0, MAX_ERROR_SNIPPET_CHARS - len(safe_suffix))
+        final_message = _truncate_snippet(message, limit=base_budget) + safe_suffix
+    else:
+        final_message = _truncate_snippet(message)
     return {
         "ok": False,
         "command": "install",
         "error": {
             "code": error_code,
-            "message": _truncate_snippet(message),
-            "details": details or {},
+            "message": final_message,
+            "details": _redact_value(details) if details else {},
         },
     }
 
@@ -1063,7 +1121,11 @@ def run_install(
         if mode not in {"link", "copy"}:
             raise _InstallError(2, "ERR_INVALID_ARGS", f"Invalid --mode value: {mode!r}")
         if uninstall and verify:
-            raise _InstallError(2, "ERR_INVALID_ARGS", "Cannot combine --uninstall with --verify")
+            raise _InstallError(
+                2,
+                "ERR_INVALID_ARGS",
+                "Cannot combine --uninstall with --verify. Run --uninstall alone, or run install with --verify.",
+            )
 
         try:
             resolved_repo = repo_root.resolve()
@@ -1127,18 +1189,38 @@ def run_install(
         }
     except _InstallError as exc:
         details = dict(exc.details)
+        suffix = ""
         if results:
             details["completed_results"] = results
-        return exc.exit_code, _error_envelope(exc.error_code, exc.message, details)
+            suffix = (
+                f" Partial operation: {len(results)} earlier target(s) succeeded "
+                "(see error.details.completed_results); re-run for the failed target or run "
+                "'python tools/install.py --uninstall' to clean up."
+            )
+        return exc.exit_code, _error_envelope(exc.error_code, exc.message, details, preserve_suffix=suffix)
     except (OSError, RuntimeError) as exc:
         details = {"completed_results": results} if results else {}
-        return 3, _error_envelope("ERR_IO_FAILED", f"Unexpected filesystem error: {exc}", details)
+        suffix = ""
+        if results:
+            suffix = (
+                f" Partial operation: {len(results)} earlier target(s) succeeded "
+                "(see error.details.completed_results); re-run for the failed target or run "
+                "'python tools/install.py --uninstall' to clean up."
+            )
+        return 3, _error_envelope(
+            "ERR_IO_FAILED",
+            f"Unexpected filesystem error: {exc}.",
+            details,
+            preserve_suffix=suffix,
+        )
 
 
 def main(argv: list[str] | None = None, repo_root: Path | None = None) -> int:
+    _configure_stdio_utf8()
     parser = _InstallArgumentParser(
         prog="install.py",
         description="Cross-host installer for the reverse-learn Agent Skill.",
+        epilog="Exit codes: 0=ok, 2=invalid args/unsafe path/invalid source, 3=IO or link/verify error.",
     )
     parser.add_argument(
         "--target",
@@ -1171,13 +1253,39 @@ def main(argv: list[str] | None = None, repo_root: Path | None = None) -> int:
     try:
         args = parser.parse_args(argv)
     except _CLIUsageError as exc:
-        sys.stdout.write(json.dumps(_error_envelope("ERR_INVALID_ARGS", str(exc)), indent=2) + "\n")
+        sys.stdout.write(
+            json.dumps(
+                _error_envelope("ERR_INVALID_ARGS", f"{exc}. Run 'python tools/install.py --help' for valid options."),
+                indent=2,
+            )
+            + "\n"
+        )
         return 2
 
-    target_root = Path(__file__).resolve().parents[1] if repo_root is None else repo_root
+    try:
+        target_root = Path(__file__).resolve().parents[1] if repo_root is None else repo_root
+    except (OSError, RuntimeError) as exc:
+        sys.stdout.write(
+            json.dumps(
+                _error_envelope(
+                    "ERR_IO_FAILED",
+                    f"Unable to resolve repository root: {exc}. Verify the working directory and retry.",
+                ),
+                indent=2,
+            )
+            + "\n"
+        )
+        return 3
     if args.dest_root is not None and (not args.dest_root or not args.dest_root.strip()):
         sys.stdout.write(
-            json.dumps(_error_envelope("ERR_UNSAFE_PATH", "Destination root path must not be empty"), indent=2) + "\n"
+            json.dumps(
+                _error_envelope(
+                    "ERR_UNSAFE_PATH",
+                    "Destination root path must not be empty. Pass a valid directory path to --dest-root or omit it to use default host skill directories.",
+                ),
+                indent=2,
+            )
+            + "\n"
         )
         return 2
 
