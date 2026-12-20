@@ -230,4 +230,28 @@
   - `RL_FAST_CHECK=1 python -m unittest discover -s tests -p "test_*.py" -v` → `Ran 33 tests in 70.517s — OK (skipped=1)` (`exit 0`, zero failures).
   - `python -m compileall -q skills/ tests/` → `exit 0`.
 - **Status:** Slice 3.5 Complete — Ready for Slice 3.6 (Phases `04`–`06` & Output Templates).
-- **Commit:** `feat(skill): add pedagogy SOP, root SKILL.md router, and phase 00-03 runbooks` (this commit).
+- **Commit:** `feat(skill): add pedagogy SOP, root SKILL.md router, and phase 00-03 runbooks` (`8d6393f`).
+
+---
+
+## Cycle 1 — Phase 3, Slice 3.6: Phase Runbooks `04`–`06` & Output Templates (2026-12-20)
+- **Artifacts Created/Updated:**
+  - `skills/reverse-learn/references/phases/04-syllabus-and-cram.md` (`71 / 140` lines).
+  - `skills/reverse-learn/references/phases/05-teach-and-lab.md` (`71 / 140` lines).
+  - `skills/reverse-learn/references/phases/06-interview-dojo.md` (`88 / 140` lines).
+  - `skills/reverse-learn/templates/SYLLABUS.template.md` (`50 / 120` lines).
+  - `skills/reverse-learn/templates/DECISION_CARD.template.md` (`28 / 80` lines).
+  - `skills/reverse-learn/templates/DEFENSE_SHEET.template.md` (`66 / 150` lines).
+  - `task_plan.md`, `progress.md`, `AGENTS.md`.
+- **Adversarial Read-Only Review (`Contract Adversarial Reviewer`, `0` HIGH, `2` MEDIUM, `4` LOW — All Closed):**
+  - `DEFENSE_SHEET.template.md`: removed backticks around `[V]` on `Run Command` (avoiding `_mask_inline_code_spans` masking under `verify-cite --check-tags`) and made `[V]` conditional on runtime verification; aligned tag-scoping phrase to `same line, table row, list item, or paragraph`.
+  - `05-teach-and-lab.md`: separated `sandbox status --repo .` (sandbox changes) from read-only `git status --porcelain` in `<repo>` (parent isolation); qualified `data.state.*` vs top-level `data.{prior_mastered_concepts, due_reviews}`; replaced hardcoded `Java/C++/Python` with `profile.json` (`known_languages`).
+  - `06-interview-dojo.md`: added `.reverse-learn/recon.json` (`manifests.env_example_keys`) to `## 1. Inputs` and qualified `data.state.*` vs top-level `data.prior_mastered_concepts`.
+- **Fresh Verification Evidence:**
+  - `PYTHONUTF8=1 python .agents/skills/skill-creator/scripts/quick_validate.py skills/reverse-learn` → `Skill is valid!` (`exit 0`).
+  - `python .agents/skills/skill-creator/scripts/quick_validate.py skills/reverse-learn` (default Windows encoding) → `Skill is valid!` (`exit 0`).
+  - Inline budget/BOM/LF/bidi/heading/schema/link/legacy-token/`[I]`-ban validator → `ALL_SLICE_3_6_CHECKS_PASSED` & `ALL_POST_FIX_CHECKS_PASSED` (`exit 0`).
+  - `RL_FAST_CHECK=1 python -m unittest discover -s tests -p "test_*.py" -v` → `Ran 33 tests in 81.514s — OK (skipped=1)` (`exit 0`).
+  - `python -m compileall -q skills/ tests/` → `exit 0`.
+- **Status:** Slice 3.6 Complete — **STOPPED at Slice-Batch Checkpoint 3 (Slices 3.5–3.6)** awaiting approval to start Slice 3.7.
+- **Commit:** `feat(skill): add phase 04-06 runbooks and syllabus/card/defense templates` (this commit).
