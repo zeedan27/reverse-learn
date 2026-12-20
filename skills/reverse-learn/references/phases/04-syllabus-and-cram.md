@@ -35,7 +35,7 @@
        - `M01`: Golden Path walkthroughs and top False Friends.
        - `M02`: High-risk Decision Cards, AI security/reliability weaknesses, and CS Viva Pivots.
        - `M03`: Rapid-fire 3-Layer BD Interview Dojo and Closed-Book Whiteboard trace.
-     - Draft an initial `.reverse-learn/DEFENSE_SHEET.md` skeleton from [DEFENSE_SHEET.template.md](../../templates/DEFENSE_SHEET.template.md) using **only** verified `[C]`/`[V]` citations from Phases 1–3. Mark un-drilled Q&A rows as `Pending Phase 6 drill` without inventing citations or using `[I]` tags.
+     - Draft an initial `.reverse-learn/DEFENSE_SHEET.md` skeleton from [DEFENSE_SHEET.template.md](../../templates/DEFENSE_SHEET.template.md) using **only** verified `[C]`/`[V]` citations from Phases 1–3. Mark un-drilled Q&A rows as `Pending Phase 6 drill` without inventing citations or using `[I]` tags. Collapse any `data.prior_mastered_concepts` to 1-line `[Transfer Check]` warm-ups rather than consuming full 45-minute cram blocks.
 
 ## 4. Artifact Contract (`.reverse-learn/SYLLABUS.md`)
 Use these **exact required headings**:
@@ -54,16 +54,16 @@ Use these **exact required headings**:
    ```bash
    python "<skill_dir>/scripts/rl_tool.py" verify-cite --repo . --target .reverse-learn/SYLLABUS.md --check-tags
    ```
-2. In `cram` mode, also verify the drafted `DEFENSE_SHEET.md` skeleton and confirm it contains zero `[I]` tags (`[V]` and `[C]` only):
+2. In `cram` mode, also verify the drafted `DEFENSE_SHEET.md` skeleton and confirm **separately** that zero live `[I]` tags appear outside inline code backticks or `\[I]` escapes (`--check-tags` accepts `[V]`, `[C]`, and `[I]`, so inspect `DEFENSE_SHEET.md` directly for `[I]`):
    ```bash
    python "<skill_dir>/scripts/rl_tool.py" verify-cite --repo . --target .reverse-learn/DEFENSE_SHEET.md --require-citations --check-tags
    ```
 - **All executed commands must exit `0` (`ok: true`, `broken_count: 0`).**
 
 ## 6. State Transition & Checkpoint
-1. Register each module (`id` ASCII `^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`, `tier` `0|1|2`, `title <= 160` chars), unlock and activate `M01`, and set the next phase:
+1. Register each module (`id` ASCII `^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`, `tier` `0|1|2`, `title <= 160` chars), unlock and activate `M01`, and set the next phase. In `standard` mode, repeat `--register-module "<id>:<0|1|2>:<title>"` for all 4–6 modules using each module's assigned tier; in `cram` mode, register all 3 Tier-0 blocks (`M01`–`M03`):
    ```bash
-   python "<skill_dir>/scripts/rl_tool.py" state update --repo . --register-module "M01:0:<title>" --register-module "M02:0:<title>" --unlock-module M01 --active-module M01 --phase <5|6>
+   python "<skill_dir>/scripts/rl_tool.py" state update --repo . --register-module "M01:0:<title>" --register-module "M02:0:<title>" --register-module "M03:0:<title>" --unlock-module M01 --active-module M01 --phase <5|6>
    ```
    - Use `--phase 5` in `standard` mode (or in `cram` mode if the learner requests a targeted Break & Fix lab).
    - Use `--phase 6` in `cram` mode to jump straight into rapid-fire 3-Layer Interview Dojo.

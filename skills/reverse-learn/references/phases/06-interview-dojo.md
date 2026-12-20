@@ -67,7 +67,7 @@
      - `## Architecture & Golden-Path Whiteboard Diagrams`
      - `## Top Architectural Decisions`
      - `## Top Honest Weaknesses & Refactor Plan`
-     - `## Top 10 BD Interview Questions & CS Pivots`
+     - `## Top 10 BD Interview Questions & CS Pivots` *(in `cram` mode with 6–8 questions or shorter passes, keep this exact heading and fill remaining rows from top Decision Cards / CS pivots, or replace Phase 4's `Pending Phase 6 drill` markers with `Pending follow-up drill`)*
      - `## Demo Pre-Flight Checklist`
    - Place `[C]` or `[V]` on the **same line, table row, list item, or paragraph** as every citation.
 
@@ -78,7 +78,7 @@ python "<skill_dir>/scripts/rl_tool.py" verify-cite --repo . --target .reverse-l
 python "<skill_dir>/scripts/rl_tool.py" verify-cite --repo . --target .reverse-learn/dojo/scorecard.md --require-citations --check-tags
 python "<skill_dir>/scripts/rl_tool.py" verify-cite --repo . --target .reverse-learn/DEFENSE_SHEET.md --require-citations --check-tags
 ```
-- Confirm zero `[I]` tags appear in `.reverse-learn/dojo/scorecard.md` and `.reverse-learn/DEFENSE_SHEET.md` (`[V]` and `[C]` only).
+- Confirm **separately** that zero live `[I]` tags appear outside inline code backticks or `\[I]` escapes in `.reverse-learn/dojo/scorecard.md` and `.reverse-learn/DEFENSE_SHEET.md` (`--check-tags` accepts `[V]`, `[C]`, and `[I]`, so inspect both files directly for `[I]`).
 
 ## 5. Final State & Completion Checkpoint
 1. Persist final phase and readiness score:

@@ -423,4 +423,36 @@
   - `python tools/check.py --fast` (standalone) → `FAST_CHECK_RC=0 ELAPSED=50.05s` (`ok: true`, `18` files, `6` evals, `76` links, `quick_validate: "passed"`, `7` concurrent modules).
   - `git diff`: zero edits to `architecture/schemas.md` or existing test files (`tests/test_rl_*.py`, `tests/test_check_tool.py`, `tests/test_install_tool.py`); `.tmp/review-4.2.patch` deleted.
 - **Status:** Slice 4.2 Complete — Ready for Slice 4.3 (Trigger-Accuracy & Behavioral Evaluation Finish Gate).
-- **Commit:** `fix(cli): harden 5-state error actionability, redaction, and fallback envelopes` (this commit).
+- **Commit:** `fix(cli): harden 5-state error actionability, redaction, and fallback envelopes` (`c1145a4`).
+
+---
+
+## Cycle 1 — Phase 4, Slice 4.3: Trigger-Accuracy & Behavioral Evaluation Finish Gate (2026-12-20)
+- **Artifacts Updated (`0` code files touched; `4` skill/eval docs + `2` SOP/backlog docs + `3` memory/constitution docs):**
+  - `skills/reverse-learn/evals/evals.json` (`6` evals preserved, IDs `1..6`, valid `skill-creator` schema).
+  - `skills/reverse-learn/references/phases/04-syllabus-and-cram.md` (`71/140` lines, LF, no BOM).
+  - `skills/reverse-learn/references/phases/05-teach-and-lab.md` (`71/140` lines, LF, no BOM).
+  - `skills/reverse-learn/references/phases/06-interview-dojo.md` (`88/140` lines, LF, no BOM).
+  - `architecture/skill-pedagogy.md` (status updated to Slice 4.3 Polished; aligned Leitner initial-box and `[I]`-tag check notes).
+  - `findings.md` (parked `B-06`: optional `--allowed-tags V,C` CLI flag for Cycle 2, keeping `rl_tool.py` & `architecture/schemas.md` untouched in Slice 4.3).
+  - `task_plan.md`, `progress.md`, `AGENTS.md`.
+- **20-Query Blind Trigger Evaluation (`SKILL.md` `description`):**
+  - Ran fresh read-only `Blind Trigger Router R1` (`research` subagent) over 20 shuffled realistic queries (`10` `should_trigger: true`, `10` tricky near-miss `should_trigger: false` across feature coding, `src/` bugfixes, team wikis, external URL scans, fake authorship scripts, standalone DSA/React questions, PR reviews, hotfix worktrees, and Docker debugging) against the exact `SKILL.md` `description` plus 5 sibling skills (`none` allowed). *(Note: `run_loop.py` / `run_eval.py` not invoked on Windows because `run_eval.py:108` uses POSIX-only `select.select` on pipes.)*
+  - **Round 1 Score:** `TP=10, FP=0, TN=10, FN=0` — **Precision `100%`, Recall `100%`, Accuracy `100%` (`20/20`)**. Zero edits required to `skills/reverse-learn/SKILL.md` (`44/100` lines, strictly ASCII-only `ord < 128`, UTF-8 no-BOM, LF).
+- **Isolated E2E Dry-Run & `skill-creator` Grader Pass (`.tmp/polish/`, Deleted After Verification):**
+  - Built two isolated git repos (`eval-repo-a` Next.js/FastAPI with sentinel `.env`, `.env.example`, and prompt-injection `README.md`; `eval-repo-b` Rust/Tauri) plus isolated `--home-dir .tmp/polish/home/`.
+  - Exercised full CLI workflow: `state show` (`initialized: false`) → `state init` → `recon` (`2,999` bytes `<= 24,576`, `.env` unopened in `secret_files_present_unopened`, `env_example_keys == ["DATABASE_URL", "JWT_SECRET"]`, `.reverse-learn/` in `.git/info/exclude`, sentinel secret absent) → full cited `.reverse-learn/` artifacts → `verify-cite --require-citations --check-tags` (`exit 0` on `GOLDEN_PATHS.md`, `question-bank.json`, `DEFENSE_SHEET.md`, and entire `.reverse-learn/` directory) → negative broken/traversal probe (`exit 1`, `ERR_BROKEN_CITATIONS`) → `state update` (`readiness: 0.85`, `phase: 6`) → dirty-tree `sandbox create -> bug -> status -> reset -> remove` (parent `git status --porcelain` & `src/lib/auth.ts` bytes unchanged; `.env` not copied; `active: false` post-remove) → `state mastery` (`auth.jwt-cookies` unseen `level 2` → box `1`, repeat `level 2` → box `2`; `async.missing-await` `level 1` → box `1`) → Repo B `state show` (`prior_mastered_concepts: ["auth.jwt-cookies"]`).
+  - Fresh read-only `Skill-Creator Eval Grader` (`grader.md` schema) verified all `7/7` CLI-exercisable expectations (`24/31` honestly marked `NOT_EXERCISED_IN_CLI_DRY_RUN` because live LLM multi-turn chat logs were not produced by the script).
+  - **Refinements Applied From Grader Critique:**
+    - `evals/evals.json`: scrubbed internal S.C.O.P.E. jargon (`Non-Goal 1..4`, `T-02`, `T-06`, `INV-01`), split compound assertions into atomic checks, noted `--check-tags` accepts `[I]` (requiring separate live-`[I]` check), noted `Pending Phase 6 drill`, and qualified `manifests.env_example_keys`.
+    - Phase runbooks `04`, `05`, `06`: documented Leitner unseen-concept box-1 initialization and `1/3/7/14/30d` intervals, tracked-only `dirty_snapshot` + pre-lab `git status --porcelain` capture, `M01`–`M03` cram registration, `prior_mastered_concepts` `[Transfer Check]` warm-ups in cram mode, separate zero-live-`[I]` verification note, and `DEFENSE_SHEET.md` Top-10 heading rule for shorter passes.
+    - Parked `B-06` (`--allowed-tags V,C`) in `findings.md` Backlog.
+- **Adversarial Read-Only Review (`Slice 4.3 Adversarial Reviewer`):**
+  - `0` `CRITICAL`, `0` `HIGH`, `2` `MEDIUM` (stale `Pending Phase 6 drill` wording in Phase 6 final assembly; `cram`-only `M01:0..M03:0` hardcoded in Phase 4 shared command), `3` `LOW` (clarify inline-code backticks & `\[I]` escapes alongside `[I]` check; split remaining compound expectations in `evals.json` + qualify `manifests.env_example_keys` + label `git worktree list` as post-run grader check; update `skill-pedagogy.md` header to Slice 4.3). **All closed.**
+  - *Housekeeping note for next schema sync:* `architecture/schemas.md:157` does not yet explicitly state that unseen concepts initialize at Leitner box `1` (`+1d`) even on `level >= 2` (left untouched per Slice 4.3 boundary).
+- **Fresh Verification Evidence:**
+  - `.tmp/polish/` cleanup verified (`polish_exists= False`); real `~/.reverse-learn/` untouched.
+  - Pre-review-fix standalone full fast suite: `python tools/check.py --fast` → `exit 0` (`41s`, `ok: true`, `18` files, `6` evals, `76` links, `quick_validate: "passed"`, `7` concurrent modules); `package_skill.py` → `exit 0` (`ZIP_COUNT=17`, `HAS_EVALS=False`, `HAS_PYCACHE=False`, `.tmp/dist` deleted); `compileall` → `exit 0`; `quick_validate.py` default Windows & `PYTHONUTF8=1` → `Skill is valid!` (`exit 0` both).
+  - Post-review-fix verification (Markdown/JSON edits only): `python tools/check.py --lint-only` → `exit 0` (`ok: true`, `18` files, `6` evals, `76` links, `quick_validate: "passed"`, `compileall` clean); `quick_validate.py` → `Skill is valid!` (`exit 0`); zero BOM/CRLF and line budgets intact (`04: 71/140`, `05: 71/140`, `06: 88/140`, `SKILL.md: 44/100`).
+- **Status:** Slice 4.3 Complete — Ready for Slice 4.4 (`README.md` & Pre-Publish Local-Path Hygiene).
+- **Commit:** `polish(skill): pass trigger accuracy and behavioral eval finish gate` (this commit).

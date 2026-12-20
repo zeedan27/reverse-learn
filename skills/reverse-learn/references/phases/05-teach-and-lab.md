@@ -33,21 +33,21 @@
 3. **Break & Fix Micro-Lab (1/module in `standard`; optional on request in `cram`):**
    - **Static Fallback:** If `recon.json` has `is_git_repo: false` or `git_summary.has_commits: false`, run a **Static Code-Trace Mutation Lab** in chat with zero filesystem edits.
    - **Isolated Git Worktree Lab:**
-     1. Create sandbox (`--lab-id` ASCII `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`):
+     1. Capture verbatim pre-lab `git status --porcelain` in `<repo>`, then create the sandbox (`--lab-id` ASCII `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`). Note that `dirty_snapshot` preserves **tracked** edits only; untracked parent files are not copied into the sandbox:
         ```bash
         python "<skill_dir>/scripts/rl_tool.py" sandbox create --repo . --lab-id <slug>
         ```
         Add `--copy-env` **only** if the learner explicitly approves copying local `.env` files for a runtime lab.
      2. Introduce a **1–3 line realistic bug strictly inside `.reverse-learn/sandbox/`** (e.g., drop `await` on a DB call, break a CORS origin, remove an ownership `WHERE` filter, or omit a validation field).
      3. Ask the learner to predict the exact failure layer and error signature **before** running or inspecting output.
-     4. Inspect sandbox changes with `python "<skill_dir>/scripts/rl_tool.py" sandbox status --repo .`, and confirm parent isolation via read-only `git status --porcelain` in `<repo>` (unchanged from pre-lab state). Have the learner state the fix (optionally test it in sandbox, or reset via `python "<skill_dir>/scripts/rl_tool.py" sandbox reset --repo .`).
+     4. Inspect sandbox changes with `python "<skill_dir>/scripts/rl_tool.py" sandbox status --repo .`, and confirm parent isolation via read-only `git status --porcelain` in `<repo>` (must match the pre-lab output identically). Have the learner state the fix (optionally test it in sandbox, or reset via `python "<skill_dir>/scripts/rl_tool.py" sandbox reset --repo .`).
      5. **Mandatory Teardown (always run, even on error or abort):**
         ```bash
         python "<skill_dir>/scripts/rl_tool.py" sandbox remove --repo .
         ```
      6. If any git call returns `ERR_GIT_TIMEOUT` (`exit 3`), run `python "<skill_dir>/scripts/rl_tool.py" sandbox status --repo .` to inspect state before retrying.
 4. **Update Mastery & Module Notes:**
-   - Record concept mastery (`--concept` `^[a-z0-9]+(\.[a-z0-9-]+)+$`, `<= 80` chars; `--level` `0..3`; `--miss <= 200` chars, zero secrets):
+   - Record concept mastery (`--concept` `^[a-z0-9]+(\.[a-z0-9-]+)+$`, `<= 80` chars; `--level` `0` unseen, `1` recognizes, `2` explains accurately, `3` defends under pressure; `--miss <= 200` chars, zero secrets). Unseen concepts start at Leitner box `1` (`+1d`); repeat reviews at `level >= 2` advance box `+1` up to `5` (`1 / 3 / 7 / 14 / 30` days), `level <= 1` resets to `1`, and `level >= 2` transfers to future repos via `prior_mastered_concepts`:
      ```bash
      python "<skill_dir>/scripts/rl_tool.py" state mastery --repo . --concept <domain.slug> --level <0..3> [--miss "<short gap>"]
      ```
