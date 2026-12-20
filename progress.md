@@ -303,4 +303,32 @@
   - `python tools/check.py` (full) → `FULL_CHECK_RC=0 TIME=95.55s` (`ok: true`, `18` files, `6` evals, `76` links, `quick_validate: "passed"`, `5` sequential modules incl. 5,000-file `<= 5.0s` latency benchmark).
   - `.agents/hooks.json` `typecheck-at-stop` live activation verified: invokes `python tools/check.py --fast` automatically and emits structured JSON diagnostics on failure.
 - **Status:** Slice 3.8 Complete — **STOPPED at Slice-Batch Checkpoint 4 (Slices 3.7–3.8)** awaiting approval to start Slice 3.9 (`tools/install.py`).
-- **Commit:** `feat(tools): add canonical tools/check.py quality gate and tooling SOP` (this commit).
+- **Commit:** `feat(tools): add canonical tools/check.py quality gate and tooling SOP` (`076e6bb`).
+
+---
+
+## Cycle 1 — Phase 3, Slice 3.9: Cross-Host Installer (`tools/install.py`) (2026-12-20)
+- **Artifacts Created/Updated:**
+  - `architecture/tooling-and-ci.md` (header updated to Slice 3.9; expanded §2 Cross-Host Installer SOP covering target resolution, pre-validation, link/junction/copy/uninstall safety rules, backup-and-restore, and `--verify`).
+  - `tools/install.py` (Python `>= 3.10` stdlib only; `0` third-party imports; standalone CLI + `run_install`/`main` seams).
+  - `tests/test_install_tool.py` (`6` comprehensive seam/safety/packaging tests isolated strictly in `TemporaryDirectory()`; zero touches to real `~/.gemini/` or `~/.claude/`).
+  - `task_plan.md`, `progress.md`, `AGENTS.md`.
+- **TDD Cycle:**
+  - RED verified: `Ran 5 tests in 0.423s — FAILED (failures=3, errors=1)` (`tools/install.py` absent; packaging test passed).
+  - Initial GREEN: `5/5` passed (`6.933s`); initial `python tools/check.py --fast` passed (`24s`, `exit 0`).
+  - Self-anneal catch during Round 2 test expansion: Windows `os.lstat(blocking_file / "child")` raises `FileNotFoundError` rather than `NotADirectoryError` → added existing-ancestor check in `_validate_dest_root`.
+- **Adversarial & Blind Review (3 Rounds, Capped — 0 Surviving Findings):**
+  - Dispatched fresh read-only `Contract Adversarial Reviewer` + `Blind Code Reviewer` (Round 1) against pinned `.tmp/review-3.9.patch` (deleted after review).
+  - **Round 1 fixes closed:** raw `--dest-root ""` check before `Path()` in `main()`; structured JSON error handling for `OSError`/`NotADirectoryError`/`PermissionError`/`RuntimeError` across `_lstat_or_none`, ancestor checks, `mkdir`, `os.lstat`, `os.rename`, `Path.cwd`, `Path.home`, `repo_root.resolve`, and `run_install`; `_validate_source_package` scanning `node_modules` symlinks (ignoring `__pycache__` only) + `os.walk(..., onerror=...)`; `--uninstall` skipping source lint/schema checks while keeping overlap guard; multi-target `details.completed_results` + rollback/orphan `backup_path` / `installed_path` / `orphaned_backup_path`; Windows `cmd.exe` `,`/`=` delimiters, `%SystemRoot%\System32\cmd.exe /d /c`, and `oem` decoding; case-insensitive exclusions + file-only globs; strict YAML escapes, whitespace before `#`, block scalar indent, post-decode ASCII/bidi/control checks, and `64 KB` `SKILL.md` cap; unclosed-quote secret redaction; `-B` / `PYTHONDONTWRITEBYTECODE=1` + `scripts/` check in `_verify_installed`; POSIX TOCTOU guard; expanded tests across all gaps.
+  - **Round 2–3 fixes closed (`Contract Adversarial Reviewer` confirmed `0 findings survived refutation`):** replaced `os.walk(..., topdown=False)` with explicit top-down `os.scandir()` stack checking `os.lstat` before descending in `_safe_rmtree_dir` (Python 3.10–3.11 NTFS junction safety), removed `os.chmod` from `_remove_link_only` (preventing permission mutations through links), gated `_clear_readonly_and_retry` to `os.name == "nt"` with `stat.S_IRWXU` for directories, and added nested symlink/junction uninstall regression test.
+  - **Note on earlier stop-hook contention:** Concurrent `typecheck-at-stop` hooks fired by parallel read-only reviewer subagents caused transient `45s`/`180s` timeouts during review; standalone verification after closing reviewers passed cleanly with zero changes to `tools/check.py`.
+- **Guard-the-Bar:** Zero `.skip`, deleted assertions, weakened thresholds, unowned suppressions, stubs, or `TODO`/`FIXME` entries.
+- **Fresh Verification Evidence:**
+  - `python -m unittest tests/test_install_tool.py -v` → `Ran 6 tests in 9.504s — OK` (`exit 0`).
+  - `python tools/check.py --fast` → `exit 0` (`42s`, `ok: true`, `18` files, `6` evals, `76` links, `quick_validate: "passed"`, `6` concurrent modules).
+  - `python tools/check.py` (full, standalone) → `FULL_CHECK_RC=0 ELAPSED=97.81s` (`ok: true`, `18` files, `6` evals, `76` links, `quick_validate: "passed"`, `6` sequential modules incl. 5,000-file `<= 5.0s` latency benchmark).
+  - `python -m compileall -q skills/ tools/ tests/` → `COMPILEALL_RC=0`.
+  - `python tools/install.py --help` → `INSTALL_HELP_RC=0`.
+  - `PYTHONPATH=.agents/skills/skill-creator python -m scripts.package_skill skills/reverse-learn .tmp/dist` → `PKG_RC=0 ZIP_EXISTS=True` (17 runtime files included; `evals/evals.json` and `__pycache__/` excluded; `.tmp/dist` removed).
+- **Status:** Slice 3.9 Complete — Ready for **3.10 Pre-Checkpoint Convergence Audit** (fresh read-only chat).
+- **Commit:** `feat(tools): add cross-host tools/install.py installer and safety guards` (this commit).

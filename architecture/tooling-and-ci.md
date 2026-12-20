@@ -1,6 +1,6 @@
 # Tooling & CI SOP (`tools/check.py`, `tools/install.py`)
 
-> **Status:** Active (Cycle 1 — Phase 3, Slice 3.8).
+> **Status:** Active (Cycle 1 — Phase 3, Slice 3.9).
 > **Contract Authority:** [schemas.md](./schemas.md) §§1.1–1.2, 2.1–2.2, 2.5, and `REQ-07`.
 
 ## 1. Canonical Quality Gate (`tools/check.py`)
@@ -76,7 +76,49 @@
 
 ---
 
-## 2. Cross-Host Installer (`tools/install.py` — Planned in Slice 3.9)
-- **Command:** `python tools/install.py [--target antigravity|claude|all] [--mode link|copy] [--dest-root <custom_dir>] [--uninstall] [--verify]`
-- **Default targets:** `~/.gemini/config/skills/reverse-learn` (`antigravity`) and `~/.claude/skills/reverse-learn` (`claude`).
-- **Safety contract:** `--mode link` uses NTFS directory junction (`cmd /c mklink /J`) on Windows or POSIX symlink; `--mode copy` excludes `evals/` and `__pycache__/`; `--uninstall` refuses (`exit 2`, `ERR_UNSAFE_PATH`) if a target directory lacks `SKILL.md`. Full operational SOP expands in Slice 3.9.
+## 2. Cross-Host Installer (`tools/install.py`)
+
+### 2.1 CLI Signature, Public Seams & Envelopes
+- **CLI Signature:** `python tools/install.py [--target antigravity|claude|all] [--mode link|copy] [--dest-root <custom_dir>] [--uninstall] [--verify]`
+  - Runtime: Python `>= 3.10` stdlib only (`0` third-party imports).
+  - Public Python seams: `run_install(repo_root: Path, *, target: str | None = None, mode: str = "link", dest_root: Path | None = None, uninstall: bool = False, verify: bool = False) -> tuple[int, dict[str, Any]]` and `main(argv: list[str] | None = None, repo_root: Path | None = None) -> int`.
+- **Target Resolution:**
+  - When `--dest-root` is omitted, `--target` defaults to `"all"`:
+    - `antigravity` → `Path.home() / ".gemini" / "config" / "skills" / "reverse-learn"`
+    - `claude` → `Path.home() / ".claude" / "skills" / "reverse-learn"`
+    - `all` → `[("antigravity", ...), ("claude", ...)]`
+  - When `--dest-root <custom_dir>` is provided:
+    - `--target` omitted → `[("custom", dest_root / "reverse-learn")]`.
+    - `--target antigravity` or `--target claude` → `[(target, dest_root / "reverse-learn")]`.
+    - `--target all` explicitly specified → rejected (`exit 2`, `ERR_INVALID_ARGS`) because two hosts cannot share one `<dest_root>/reverse-learn` directory.
+  - `--uninstall` combined with `--verify` → rejected (`exit 2`, `ERR_INVALID_ARGS`).
+- **Stdout JSON Envelope (`schemas.md` §§2.1–2.2):**
+  - `command`: `"install"`.
+  - Success (`exit 0`):
+    ```json
+    {"ok": true, "command": "install", "data": {"action": "install|uninstall", "mode": "link|copy|null", "source": "...", "verified": true, "results": []}}
+    ```
+  - Invalid usage / unsafe path / source validation failure (`exit 2`): `ERR_INVALID_ARGS`, `ERR_UNSAFE_PATH`, `ERR_SCHEMA_INVALID`.
+  - Filesystem or link-creation failure (`exit 3`): `ERR_IO_FAILED`.
+
+### 2.2 Pre-Validation, Link/Copy & Uninstall Safety Rules
+1. **Fail-Closed Pre-Validation (Before Any Filesystem Mutation):**
+   - Validate source `skills/reverse-learn/`: on install, regular directory; `SKILL.md` exists as a regular non-reparse file (`<= 64 KB`) passing UTF-8 no-BOM, ASCII-only (`ord < 128`, no disallowed control chars), `<= 100` lines, allowed frontmatter keys (`{name, description, license, compatibility, metadata, allowed-tools}`), `name == "reverse-learn"`, `description` `50..1024` chars with zero `<`/`>` (`REQ-07`), and `compatibility <= 500` chars (ASCII & bidi checks re-run on decoded scalar values); `scripts/` and `scripts/rl_tool.py` exist as regular non-reparse entries; zero symlinks/reparse points exist inside `skills/reverse-learn/` (ignoring `__pycache__` only). On `--uninstall`, skip source lint/schema checks so a broken checkout never blocks uninstall (still resolving `source_dir` when present for overlap protection).
+   - Validate every `--dest-root` (raw string checked *before* `Path()` normalization so `""` never turns into `"."`) and resolved destination path: reject empty/whitespace, NUL bytes, drive-relative paths (`C:rel`), NTFS ADS (`:` in any non-drive path segment after stripping `\\?\` on Windows), Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, including trailing spaces/dots before end or extension), existing non-directory `--dest-root`, or any destination equal to, inside, or ancestor of `source_dir` (`exit 2`, `ERR_UNSAFE_PATH`).
+   - Classify all targets via `os.lstat` (checking `stat.S_ISLNK` and Windows `FILE_ATTRIBUTE_REPARSE_POINT`) *before* modifying any target so a hostile second target in `--target all` aborts cleanly without mutating the first target.
+2. **Link Mode (`--mode link`):**
+   - POSIX: `os.symlink(source_resolved, dest_path, target_is_directory=True)` (`link_type = "symlink"`).
+   - Windows: attempts `os.symlink(source_resolved, dest_path, target_is_directory=True)` (`link_type = "symlink"`); on `OSError`, falls back to `[%SystemRoot%\System32\cmd.exe, "/d", "/c", "mklink", "/J", str(dest_path), str(source_resolved)]` (`link_type = "junction"`, `shell=False`, `cwd=str(dest_path.parent)`, `timeout=15`, OEM decoding on Windows) **only** after rejecting `cmd.exe` metacharacters/delimiters (`&`, `|`, `<`, `>`, `^`, `%`, `!`, `"`, `;`, `,`, `=`, `\r`, `\n`, `\x00`) in both paths (`exit 2`, `ERR_UNSAFE_PATH`).
+   - Never silently falls back to `--mode copy`; reports `exit 3` (`ERR_IO_FAILED`) instructing the user to retry with `--mode copy`.
+3. **Copy Mode (`--mode copy`):**
+   - Stages into sibling temp directory `.reverse-learn.tmp-<pid>-<rand>` excluding root `evals/`, any `__pycache__/` or `node_modules/`, `*.pyc`, and `.DS_Store` (case-insensitive on directory/file names; file globs applied to files only; refusing any symlink/reparse point encountered; `os.walk(..., onerror=...)` fails loudly).
+   - Swaps into `dest_path` using a sibling backup directory (restoring backup on swap failure, surfacing any orphaned `backup_path` in `error.details`, and cleaning staging dir in `finally`). Multi-target `--target all` failures include `details.completed_results`.
+4. **Uninstall & Reinstall Overwrite Guard:**
+   - Absent → `--uninstall` returns `exit 0` (`removed: false, already_absent: true`).
+   - Regular file (not directory, not link) → refused (`exit 2`, `ERR_UNSAFE_PATH`).
+   - Directory symlink or NTFS junction (including dangling) → removes **only** the link entry (`os.rmdir` for dir symlink/junction on Windows, `os.unlink` on POSIX / file link, without calling `os.chmod` through links); **never** calls `shutil.rmtree` on a link so source files stay untouched. Regular-directory removal walks top-down via an explicit `os.scandir()` stack checking `os.lstat` before descending and unlinks any nested symlink/reparse point directly (safe on Python 3.10–3.11 as well as 3.12+), clearing read-only bits on Windows `PermissionError` before retrying once.
+   - Regular directory → refused (`exit 2`, `ERR_UNSAFE_PATH`) unless `dest_path / "SKILL.md"` exists as a regular non-reparse file whose frontmatter declares `name == "reverse-learn"`.
+5. **Verification (`--verify`):**
+   - Confirms `dest_path` resolves to a directory, `dest_path / "SKILL.md"` passes frontmatter validation, `dest_path / "scripts"` and `dest_path / "scripts" / "rl_tool.py"` exist as regular non-reparse entries, and `[sys.executable, "-B", str(rl_tool), "--help"]` (`shell=False`, `cwd=str(dest_path)`, `timeout=15`, `PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`, `PYTHONDONTWRITEBYTECODE=1`) exits `0`.
+   - In `--mode copy`, additionally confirms `dest_path / "evals"` is absent and zero `__pycache__` directories exist under `dest_path`.
+   - Captured OS/subprocess error snippets are truncated to `<= 4,000` chars and secret-redacted before entering JSON output.
