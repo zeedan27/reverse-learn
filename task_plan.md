@@ -226,7 +226,7 @@
 - [x] If gaps exist, append `### Phase 3 Convergence Slices` to `task_plan.md`, complete via Vertical Slice Workflow, and run targeted convergence re-check → `N/A` (`0` gaps found).
 - [x] Once `Converged`, log checked counts in `progress.md`, update `AGENTS.md`, and **STOP at Phase 3 Checkpoint** awaiting explicit user sign-off before reading Phase 4 skills.
 
-## Phase 4: Polish (Refinement, Pedagogy, Evals & Quality) — Plan Expanded
+## Phase 4: Polish (Refinement, Pedagogy, Evals & Quality) — Complete
 > **Loaded Skills & References Before Planning:** `scope/SKILL.md`, `.agents/skills/skill-creator/SKILL.md` (+ `references/schemas.md`), `verification-before-completion/SKILL.md`, `requesting-code-review/SKILL.md`, `references/review-and-quality.md`, and `references/ai-and-agents.md`.
 > **Headless UI-Skill Posture (`N/A`):** Layer 1 Frontend is `Deferred` and Subphase 1B was `N/A` (zero GUI/React/Next/web surfaces). UI-only Phase 4 skills (`impeccable`, `design-taste-frontend`, `web-design-guidelines`, `vercel-react-best-practices`, `/browser`) are explicitly `N/A`; their headless equivalents are `skill-creator` (writing clarity, progressive disclosure, description trigger optimization, eval grading & packaging), CLI payload/error copy polish, and headless 5-state completeness.
 > **Hard Boundaries:** Preserve locked `architecture/schemas.md` schemas, exit codes (`0`–`3`), and `error.code` values (stop & ask if any contract change is discovered); obey Scope Gate (`<= 5` code files per polish edit); zero mutations to real `~/.reverse-learn/`, `~/.gemini/`, or `~/.claude/`; run all eval/trigger scratch fixtures strictly inside `.tmp/polish/` and delete `.tmp/polish/` before committing.
@@ -258,7 +258,7 @@
 - [x] **4.4 Public Discoverability (`README.md`) & Pre-Publish Local-Path Hygiene (`scope/SKILL.md` §4.7):**
   - Author a concise, user-facing root `README.md` covering what `reverse-learn` does, Dual-Pace modes (`standard` vs. `cram`), installation (`npx skills add`, `python tools/install.py`, `.skill` archive), safety boundaries (read-only parent repo, `.env` non-read, isolated `git worktree` sandbox), and local verification (`python tools/check.py`) — keeping public copy clean and free of internal S.C.O.P.E. governance jargon.
   - **Pre-Publish Machine-Local Path Scrub (from Step 3.10 Audit Note):** Scan all tracked files (`findings.md`, `progress.md`, `MASTER_PLAN.md`, `architecture/`, `skills/`, `tools/`, `tests/`, `README.md`) for workstation-specific absolute paths (`C:\Users\...`, `d:\Projects\...`) and replace them with portable repo-relative or `~/.gemini/...` paths so zero personal paths leak before Phase 5 public remote push.
-- [ ] **4.5 Fresh Verification, Adversarial Polish Review & Phase 4 Checkpoint (Hard Stop):**
+- [x] **4.5 Fresh Verification, Adversarial Polish Review & Phase 4 Checkpoint (Hard Stop):**
   - Run full canonical verification fresh after final edits:
     - `python tools/check.py` (full mode, uncontended 5,000-file latency check included) → `exit 0`.
     - `python tools/check.py --fast` → `exit 0`.

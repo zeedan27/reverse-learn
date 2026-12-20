@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import contextlib
 import importlib.util
 import io
 import json
@@ -29,7 +30,10 @@ def _load_rl_tool():
     return mod
 
 
-def _run_cli(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+_RL_TOOL_CLI = _load_rl_tool()
+
+
+def _run_cli_subprocess(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     merged_env = os.environ.copy()
     if env:
         merged_env.update(env)
@@ -42,6 +46,23 @@ def _run_cli(*args: str, env: dict[str, str] | None = None) -> subprocess.Comple
         env=merged_env,
         timeout=30,
         shell=False,
+    )
+
+
+def _run_cli(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    stdout_buf = io.StringIO()
+    stderr_buf = io.StringIO()
+    env_ctx = mock.patch.dict(os.environ, env) if env else contextlib.nullcontext()
+    with env_ctx, contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+        try:
+            rc = _RL_TOOL_CLI.main(list(args))
+        except SystemExit as exc:
+            rc = 0 if exc.code is None else (exc.code if isinstance(exc.code, int) else 1)
+    return subprocess.CompletedProcess(
+        [sys.executable, str(RL_TOOL_PATH), *args],
+        rc,
+        stdout_buf.getvalue(),
+        stderr_buf.getvalue(),
     )
 
 
@@ -98,7 +119,7 @@ class ReconCLITests(unittest.TestCase):
                 _write_text(repo / rel, body)
             _write_text(repo / "src" / "index.ts", "export const ok = true;\n")
 
-            proc = _run_cli("recon", "--repo", str(repo))
+            proc = _run_cli_subprocess("recon", "--repo", str(repo))
             self.assertEqual(proc.returncode, 0, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
             envelope = json.loads(proc.stdout)
             self.assertTrue(envelope["ok"])
@@ -489,7 +510,7 @@ class ReconCLITests(unittest.TestCase):
                     (subdir / f"file_{f:03d}.py").write_text("x = 1\n", encoding="utf-8")
 
             start = time.monotonic()
-            proc = _run_cli("recon", "--repo", str(repo))
+            proc = _run_cli_subprocess("recon", "--repo", str(repo))
             elapsed = time.monotonic() - start
             self.assertEqual(proc.returncode, 0, msg=proc.stdout)
             self.assertLessEqual(elapsed, 5.0, msg=f"recon took {elapsed:.2f}s (> 5.0s budget)")
@@ -498,7 +519,7 @@ class ReconCLITests(unittest.TestCase):
             self.assertEqual(envelope["data"]["total_loc"], 5000)
 
     def test_cli_error_paths_and_help(self) -> None:
-        help_proc = _run_cli("--help")
+        help_proc = _run_cli_subprocess("--help")
         self.assertEqual(help_proc.returncode, 0)
         self.assertIn("recon", help_proc.stdout)
 

@@ -7,6 +7,7 @@ inside TemporaryDirectory() and never touch real ~/.reverse-learn, ~/.gemini, or
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import io
 import json
@@ -40,7 +41,7 @@ check_tool = _load_module("check_tool_5states", CHECK_TOOL_PATH)
 install_tool = _load_module("install_tool_5states", INSTALL_TOOL_PATH)
 
 
-def _run_cli(script: Path, *args: str, env_override: dict[str, str] | None = None) -> tuple[int, dict, str]:
+def _run_cli_subprocess(script: Path, *args: str, env_override: dict[str, str] | None = None) -> tuple[int, dict, str]:
     env = dict(os.environ)
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
@@ -60,6 +61,27 @@ def _run_cli(script: Path, *args: str, env_override: dict[str, str] | None = Non
     stdout = proc.stdout.strip()
     payload = json.loads(stdout)
     return proc.returncode, payload, proc.stdout
+
+
+def _run_cli(script: Path, *args: str, env_override: dict[str, str] | None = None) -> tuple[int, dict, str]:
+    stdout_buf = io.StringIO()
+    stderr_buf = io.StringIO()
+    env_ctx = mock.patch.dict(os.environ, env_override) if env_override else contextlib.nullcontext()
+    with env_ctx, contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+        try:
+            if script == RL_TOOL_PATH:
+                rc = rl_tool.main(list(args))
+            elif script == CHECK_TOOL_PATH:
+                rc = check_tool.main(list(args), repo_root=REPO_ROOT)
+            elif script == INSTALL_TOOL_PATH:
+                rc = install_tool.main(list(args), repo_root=REPO_ROOT)
+            else:
+                raise AssertionError(f"Unsupported CLI script: {script}")
+        except SystemExit as exc:
+            rc = 0 if exc.code is None else (exc.code if isinstance(exc.code, int) else 1)
+    raw = stdout_buf.getvalue()
+    payload = json.loads(raw.strip())
+    return rc, payload, raw
 
 
 def _run_help(script: Path, *args: str) -> tuple[int, str]:
@@ -89,7 +111,7 @@ class CLI5StateCompletenessTests(unittest.TestCase):
             home_dir = base / "home"
             home_dir.mkdir()
 
-            rc_show, show_payload, _ = _run_cli(
+            rc_show, show_payload, _ = _run_cli_subprocess(
                 RL_TOOL_PATH, "state", "show", "--repo", str(empty_repo), "--home-dir", str(home_dir)
             )
             self.assertEqual(rc_show, 0, msg=show_payload)
@@ -428,6 +450,9 @@ class CLI5StateCompletenessTests(unittest.TestCase):
                 ('Bearer "foo\\"bar"', "bar"),
                 ("Bearer 'foo\\'bar'", "bar"),
                 ('MY_TOKEN="foo\\"bar"', "bar"),
+                ('{"api_key": "supersecretvalue"}', "supersecretvalue"),
+                ('{"MY_TOKEN": "supersecretvalue"}', "supersecretvalue"),
+                ("{'secret': 'supersecretvalue'}", "supersecretvalue"),
                 ("gho_1234567890abcdef1234", "gho_1234567890abcdef1234"),
                 ("sk-123456789012", "sk-123456789012"),
             ]
@@ -454,7 +479,7 @@ class CLI5StateCompletenessTests(unittest.TestCase):
             self.assertIn("tools/check.py", ck_fail_payload["error"]["message"])
 
             # 8. tools/install.py invalid flag with secret -> exit 2, redacted JSON, --help hint
-            rc_in_arg, in_arg_payload, in_arg_raw = _run_cli(INSTALL_TOOL_PATH, f"--bad={secret}")
+            rc_in_arg, in_arg_payload, in_arg_raw = _run_cli_subprocess(INSTALL_TOOL_PATH, f"--bad={secret}")
             self.assertEqual(rc_in_arg, 2, msg=in_arg_payload)
             self.assertEqual(in_arg_payload["error"]["code"], "ERR_INVALID_ARGS")
             self.assertNotIn(secret, in_arg_raw)

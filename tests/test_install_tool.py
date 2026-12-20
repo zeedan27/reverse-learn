@@ -6,7 +6,9 @@ mutate real ~/.gemini/ or ~/.claude/ directories.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import stat
@@ -111,7 +113,10 @@ def _make_dir_link_for_test(target: Path, link_path: Path) -> None:
             raise
 
 
-def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
+_INSTALL_TOOL_CLI = _load_install_tool()
+
+
+def _run_cli_subprocess(*args: str) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
@@ -125,6 +130,22 @@ def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
         env=env,
         timeout=30,
         shell=False,
+    )
+
+
+def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
+    stdout_buf = io.StringIO()
+    stderr_buf = io.StringIO()
+    with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+        try:
+            rc = _INSTALL_TOOL_CLI.main(list(args), repo_root=REPO_ROOT)
+        except SystemExit as exc:
+            rc = 0 if exc.code is None else (exc.code if isinstance(exc.code, int) else 1)
+    return subprocess.CompletedProcess(
+        [sys.executable, str(INSTALL_TOOL_PATH), *args],
+        rc,
+        stdout_buf.getvalue(),
+        stderr_buf.getvalue(),
     )
 
 
@@ -155,7 +176,7 @@ class InstallToolTests(unittest.TestCase):
             dest_root = Path(tmp) / "skills-dest"
             dest = dest_root / "reverse-learn"
 
-            proc = _run_cli("--mode", "link", "--dest-root", str(dest_root), "--verify")
+            proc = _run_cli_subprocess("--mode", "link", "--dest-root", str(dest_root), "--verify")
             self.assertEqual(proc.returncode, 0, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
             env = json.loads(proc.stdout)
             self.assertTrue(env["ok"])
@@ -171,7 +192,7 @@ class InstallToolTests(unittest.TestCase):
             self.assertTrue((dest / "SKILL.md").is_file())
             self.assertEqual(_run_rl_tool_help(dest).returncode, 0)
 
-            rm1 = _run_cli("--uninstall", "--dest-root", str(dest_root))
+            rm1 = _run_cli_subprocess("--uninstall", "--dest-root", str(dest_root))
             self.assertEqual(rm1.returncode, 0, msg=f"stdout={rm1.stdout}\nstderr={rm1.stderr}")
             rm1_env = json.loads(rm1.stdout)
             self.assertTrue(rm1_env["ok"])
@@ -181,7 +202,7 @@ class InstallToolTests(unittest.TestCase):
             self.assertFalse(dest.exists() or os.path.lexists(dest))
             self.assertEqual(SOURCE_SKILL_MD.read_bytes(), source_bytes)
 
-            rm2 = _run_cli("--uninstall", "--dest-root", str(dest_root))
+            rm2 = _run_cli_subprocess("--uninstall", "--dest-root", str(dest_root))
             self.assertEqual(rm2.returncode, 0, msg=f"stdout={rm2.stdout}\nstderr={rm2.stderr}")
             rm2_env = json.loads(rm2.stdout)
             self.assertTrue(rm2_env["ok"])
@@ -226,7 +247,7 @@ class InstallToolTests(unittest.TestCase):
             dest_root = Path(tmp) / "copy-dest"
             dest = dest_root / "reverse-learn"
 
-            proc = _run_cli("--mode", "copy", "--dest-root", str(dest_root), "--verify")
+            proc = _run_cli_subprocess("--mode", "copy", "--dest-root", str(dest_root), "--verify")
             self.assertEqual(proc.returncode, 0, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
             env = json.loads(proc.stdout)
             self.assertTrue(env["ok"])
@@ -243,7 +264,7 @@ class InstallToolTests(unittest.TestCase):
             self.assertEqual(list(dest.rglob("__pycache__")), [])
             self.assertEqual(_run_rl_tool_help(dest).returncode, 0)
 
-            rm = _run_cli("--uninstall", "--dest-root", str(dest_root))
+            rm = _run_cli_subprocess("--uninstall", "--dest-root", str(dest_root))
             self.assertEqual(rm.returncode, 0, msg=f"stdout={rm.stdout}\nstderr={rm.stderr}")
             rm_env = json.loads(rm.stdout)
             self.assertTrue(rm_env["ok"])

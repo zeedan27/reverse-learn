@@ -1,6 +1,6 @@
 # Tooling & CI SOP (`tools/check.py`, `tools/install.py`)
 
-> **Status:** Active (Cycle 1 — Phase 4, Slice 4.2 Polished).
+> **Status:** Active (Cycle 1 — Phase 4, Slice 4.5 Polished).
 > **Contract Authority:** [schemas.md](./schemas.md) §§1.1–1.2, 2.1–2.2, 2.5, and `REQ-07`.
 
 ## 1. Canonical Quality Gate (`tools/check.py`)
@@ -63,15 +63,15 @@
    - Reject `file://` URIs, absolute paths, UNC paths (`\\...` / `//...`), drive-qualified/drive-relative paths (`C:...`), NTFS ADS (`:` in any path segment), Windows reserved basenames (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, with or without extensions), paths escaping `skills/reverse-learn/` (component-aware `resolved.is_relative_to(skill_dir.resolve())` plus symlink/reparse check), and missing or non-file targets.
    - Verify `#anchor` fragments for intra-file and cross-`.md` non-line anchors against GFM heading slugs (including duplicate `-1`, `-2` suffixes).
 4. **`compileall`**:
-   - Run `[sys.executable, "-m", "compileall", "-q", *existing_dirs]` for existing directories among `("skills", "tools", "tests")` with `shell=False`, `cwd=repo_root`, `timeout=7` (`--fast`) / `15` (otherwise), `PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`.
+   - Run Python stdlib `compileall.compile_dir(str(repo_root / d), quiet=1, maxlevels=10)` in-process across existing directories among `("skills", "tools", "tests")`, capturing stdout/stderr diagnostics (stdlib `compile_file()` catches syntax/encoding errors and returns `False`; `_check_compileall` catches `OSError`) without spawning redundant `python.exe` subprocesses.
 5. **`unittest`**:
    - `--lint-only`: skipped (`skipped: true`, `passed: true`).
    - `--fast`: sets `RL_FAST_CHECK=1` in child env. When `tests/` contains `> 1` top-level `test_*.py` modules and zero nested `test_*.py` files under subdirectories, executes each module concurrently via `ThreadPoolExecutor(max_workers=min(4, len(test_files)))` (`[sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", f.name, "-v"]`, `timeout=45` per module) and aggregates pass/fail deterministically in sorted filename order. Falls back to single-process `unittest discover` when `len(test_files) <= 1` or nested test subdirs exist.
-   - Full mode (`full`): explicitly pops `RL_FAST_CHECK` from child env and runs sequential `[sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"]` (`timeout=180`) for uncontended 5,000-file latency benchmarking.
+   - Full mode (`full`): explicitly pops `RL_FAST_CHECK` from child env. When `tests/` contains `> 1` top-level `test_*.py` modules and zero nested `test_*.py` files under subdirectories, executes non-benchmark modules (`not in BENCHMARK_TEST_MODULES`, currently `{"test_rl_recon.py"}`) concurrently via `ThreadPoolExecutor(max_workers=min(4, len(other_files)))` (`timeout=180` per module), then executes benchmark modules sequentially and completely uncontended (`timeout=180` per module) for accurate 5,000-file latency benchmarking, aggregating results deterministically in sorted filename order. Falls back to single-process `unittest discover` (`timeout=180`) when `len(test_files) <= 1` or nested test subdirs exist.
 
 ### 1.3 Security & Subprocess Boundaries
-- All subprocess calls use `shell=False`, explicit `cwd=repo_root`, bounded timeouts (`7s` validator/compileall in `--fast` mode or `15s` otherwise; `45s` fast test module; `180s` full test suite — deliberate test-runner exception to `rl_tool.py`'s `INV-03` `15s` git-subprocess bound), and UTF-8 decoding with replacement.
-- Worst-case `--fast` sequential budget (`7s` `quick_validate` + `7s` `compileall` + `45s` concurrent test batch = `59s`) stays strictly inside `.agents/hooks.json`'s `typecheck-at-stop` `timeout: 60`.
+- All subprocess calls use `shell=False`, explicit `cwd=repo_root`, bounded timeouts (`7s` `quick_validate.py` in `--fast` mode or `15s` otherwise; `45s` fast test module; `180s` full test suite — deliberate test-runner exception to `rl_tool.py`'s `INV-03` `15s` git-subprocess bound), and UTF-8 decoding with replacement.
+- Worst-case `--fast` sequential budget (`7s` `quick_validate.py` + `45s` concurrent test batch = `52s`, in-process `compileall.compile_dir`) stays strictly inside `.agents/hooks.json`'s `typecheck-at-stop` `timeout: 60`.
 - Captured error snippets (including `OSError`/`TimeoutExpired` messages and CLI usage errors) are truncated to `<= 4,000` chars and passed through harmonized secret-pattern redaction (private keys, bare `Bearer` tokens, key/secret/token/password assignments including unclosed quotes, `sk-`/`gh[pousr]_`/`github_pat_`/`AIza`/`AKIA`/`xox[baprs]-` tokens, JWTs, and URL credentials) before entering JSON output.
 - `.agents/hooks.json` `typecheck-at-stop` automatically invokes `python tools/check.py --fast` once `tools/check.py` exists (`timeout: 60`).
 

@@ -8,7 +8,10 @@ Usage: python tools/check.py [--fast] [--lint-only]
 from __future__ import annotations
 
 import argparse
+import compileall
 import concurrent.futures
+import contextlib
+import io
 import json
 import os
 import re
@@ -41,6 +44,7 @@ SUBPROCESS_TIMEOUT_SHORT = 15
 SUBPROCESS_TIMEOUT_SHORT_FAST = 7
 SUBPROCESS_TIMEOUT_FAST_MODULE = 45
 SUBPROCESS_TIMEOUT_FULL = 180
+BENCHMARK_TEST_MODULES = frozenset({"test_rl_recon.py"})
 
 # Exact line budgets per architecture/schemas.md Section 1.1
 REQUIRED_FILES_AND_BUDGETS: dict[str, int | None] = {
@@ -97,7 +101,7 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     (
         re.compile(
-            r"(?i)\b((?:[A-Z0-9_]*_)?(?:api[_-]?key|secret|token|password|passwd))\s*([:=])\s*"
+            r"(?i)\b((?:[A-Z0-9_]*_)?(?:api[_-]?key|secret|token|password|passwd)[\"']?)\s*([:=])\s*"
             r"(?:\"(?:[^\"\\]|\\.)*(?:\"|$)|'(?:[^'\\]|\\.)*(?:'|$)|[^\s\"'`,;]+)"
         ),
         r"\1\2[REDACTED]",
@@ -947,35 +951,26 @@ def _check_markdown_links(
 def _check_compileall(
     repo_root: Path,
     issues: list[dict[str, str]],
-    *,
-    short_timeout: int = SUBPROCESS_TIMEOUT_SHORT,
 ) -> dict[str, Any]:
     check = "compileall"
     dirs = [name for name in ("skills", "tools", "tests") if (repo_root / name).is_dir()]
     if not dirs:
         return {"passed": True, "dirs": []}
-    try:
-        proc = subprocess.run(
-            [sys.executable, "-m", "compileall", "-q", *dirs],
-            cwd=str(repo_root),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=_utf8_env(),
-            timeout=short_timeout,
-            shell=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        _add_issue(issues, check, "compileall", f"compileall execution failed: {_truncate_snippet(str(exc))}")
-        return {"passed": False, "dirs": dirs}
-
-    if proc.returncode != 0:
-        detail = _truncate_snippet((proc.stdout or "") + "\n" + (proc.stderr or ""))
-        _add_issue(issues, check, "compileall", f"Syntax/compileall check failed: {detail}")
-        return {"passed": False, "dirs": dirs}
-
-    return {"passed": True, "dirs": dirs}
+    passed = True
+    for name in dirs:
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                ok = compileall.compile_dir(str(repo_root / name), quiet=1, maxlevels=10)
+        except OSError as exc:
+            passed = False
+            _add_issue(issues, check, "compileall", f"compileall execution failed for '{name}': {_truncate_snippet(str(exc))}")
+            continue
+        if not ok:
+            passed = False
+            detail = _truncate_snippet(buf.getvalue())
+            _add_issue(issues, check, "compileall", f"Syntax/compileall check failed for '{name}': {detail}")
+    return {"passed": passed, "dirs": dirs}
 
 
 def _run_unittest_module(
@@ -1037,16 +1032,33 @@ def _check_unittest(
         _add_issue(issues, check, "tests", f"Unable to scan tests/ directory: {_truncate_snippet(str(exc))}")
         return {"passed": False, "skipped": False, "fast": fast, "modules_run": 0}
 
-    if fast and len(top_level_files) > 1 and not has_nested_tests:
-        max_workers = min(4, len(top_level_files))
+    if len(top_level_files) > 1 and not has_nested_tests:
         results: dict[str, tuple[int, str]] = {}
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-            futs = {
-                pool.submit(_run_unittest_module, repo_root, tf.name, child_env, SUBPROCESS_TIMEOUT_FAST_MODULE): tf.name
-                for tf in top_level_files
-            }
-            for fut in concurrent.futures.as_completed(futs):
-                name, rc, output = fut.result()
+        if fast:
+            max_workers = min(4, len(top_level_files))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+                futs = {
+                    pool.submit(_run_unittest_module, repo_root, tf.name, child_env, SUBPROCESS_TIMEOUT_FAST_MODULE): tf.name
+                    for tf in top_level_files
+                }
+                for fut in concurrent.futures.as_completed(futs):
+                    name, rc, output = fut.result()
+                    results[name] = (rc, output)
+        else:
+            other_files = [tf for tf in top_level_files if tf.name not in BENCHMARK_TEST_MODULES]
+            benchmark_files = [tf for tf in top_level_files if tf.name in BENCHMARK_TEST_MODULES]
+            if other_files:
+                max_workers = min(4, len(other_files))
+                with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+                    futs = {
+                        pool.submit(_run_unittest_module, repo_root, tf.name, child_env, SUBPROCESS_TIMEOUT_FULL): tf.name
+                        for tf in other_files
+                    }
+                    for fut in concurrent.futures.as_completed(futs):
+                        name, rc, output = fut.result()
+                        results[name] = (rc, output)
+            for bf in benchmark_files:
+                name, rc, output = _run_unittest_module(repo_root, bf.name, child_env, SUBPROCESS_TIMEOUT_FULL)
                 results[name] = (rc, output)
 
         failed = False
@@ -1055,7 +1067,7 @@ def _check_unittest(
             if rc != 0:
                 failed = True
                 _add_issue(issues, check, f"tests/{tf.name}", f"unittest failed (rc={rc}): {_truncate_snippet(output)}")
-        return {"passed": not failed, "skipped": False, "fast": True, "modules_run": len(top_level_files)}
+        return {"passed": not failed, "skipped": False, "fast": fast, "modules_run": len(top_level_files)}
 
     _, rc, output = _run_unittest_module(
         repo_root,
@@ -1103,7 +1115,7 @@ def run_checks(repo_root: Path, *, fast: bool = False, lint_only: bool = False) 
             "package_layout_and_budgets": {"passed": False, "files_checked": 0},
             "evals_schema": {"passed": False, "eval_count": 0},
             "markdown_links": {"passed": False, "links_checked": 0},
-            "compileall": _check_compileall(root, issues, short_timeout=short_timeout),
+            "compileall": _check_compileall(root, issues),
             "unittest": _check_unittest(root, fast=fast, lint_only=lint_only, issues=issues),
         }
     else:
@@ -1113,7 +1125,7 @@ def run_checks(repo_root: Path, *, fast: bool = False, lint_only: bool = False) 
             "package_layout_and_budgets": _check_layout_and_budgets(skill_dir, skill_root_resolved, issues),
             "evals_schema": _check_evals_schema(skill_dir, skill_root_resolved, issues),
             "markdown_links": _check_markdown_links(skill_dir, skill_root_resolved, issues),
-            "compileall": _check_compileall(root, issues, short_timeout=short_timeout),
+            "compileall": _check_compileall(root, issues),
             "unittest": _check_unittest(root, fast=fast, lint_only=lint_only, issues=issues),
         }
 

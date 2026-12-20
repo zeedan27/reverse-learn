@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import contextlib
 import importlib.util
 import io
 import json
@@ -28,7 +29,10 @@ def _load_rl_tool():
     return mod
 
 
-def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
+_RL_TOOL_CLI = _load_rl_tool()
+
+
+def _run_cli_subprocess(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(RL_TOOL_PATH), *args],
         capture_output=True,
@@ -37,6 +41,22 @@ def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
         errors="replace",
         timeout=30,
         shell=False,
+    )
+
+
+def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
+    stdout_buf = io.StringIO()
+    stderr_buf = io.StringIO()
+    with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+        try:
+            rc = _RL_TOOL_CLI.main(list(args))
+        except SystemExit as exc:
+            rc = 0 if exc.code is None else (exc.code if isinstance(exc.code, int) else 1)
+    return subprocess.CompletedProcess(
+        [sys.executable, str(RL_TOOL_PATH), *args],
+        rc,
+        stdout_buf.getvalue(),
+        stderr_buf.getvalue(),
     )
 
 
@@ -90,7 +110,7 @@ class VerifyCiteCLITests(unittest.TestCase):
                 + "\n",
             )
 
-            proc = _run_cli("verify-cite", "--repo", str(repo), "--target", str(doc))
+            proc = _run_cli_subprocess("verify-cite", "--repo", str(repo), "--target", str(doc))
             self.assertEqual(proc.returncode, 0, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
             env = json.loads(proc.stdout)
             self.assertTrue(env["ok"])

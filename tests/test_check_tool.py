@@ -286,7 +286,7 @@ class CheckToolTests(unittest.TestCase):
         # Phase file > 140 lines
         with self.subTest(case="phase_over_140_lines"):
             with tempfile.TemporaryDirectory() as tmp:
-                root = _build_valid_repo_fixture(Path(tmp))
+                root = _build_valid_repo_fixture(Path(tmp), include_quick_validate=False, include_tests=False)
                 phase = root / "skills" / "reverse-learn" / "references" / "phases" / "01-golden-paths.md"
                 _write_text(phase, "# Phase 1\n" + ("line\n" * 140))
                 rc, payload = check_tool.run_checks(root, lint_only=True)
@@ -295,7 +295,7 @@ class CheckToolTests(unittest.TestCase):
         # Bridge file 160 lines without TOC -> fail; with valid TOC -> pass; 251 lines -> fail
         with self.subTest(case="bridge_160_without_toc_fails"):
             with tempfile.TemporaryDirectory() as tmp:
-                root = _build_valid_repo_fixture(Path(tmp))
+                root = _build_valid_repo_fixture(Path(tmp), include_quick_validate=False, include_tests=False)
                 bridge = root / "skills" / "reverse-learn" / "references" / "bridges" / "cs-to-python-web.md"
                 _write_text(bridge, "# Bridge\n" + ("line\n" * 159))
                 rc, payload = check_tool.run_checks(root, lint_only=True)
@@ -303,7 +303,7 @@ class CheckToolTests(unittest.TestCase):
 
         with self.subTest(case="bridge_160_with_valid_toc_passes"):
             with tempfile.TemporaryDirectory() as tmp:
-                root = _build_valid_repo_fixture(Path(tmp))
+                root = _build_valid_repo_fixture(Path(tmp), include_quick_validate=False, include_tests=False)
                 bridge = root / "skills" / "reverse-learn" / "references" / "bridges" / "cs-to-python-web.md"
                 body = "# Bridge\n\n## Contents\n- [Section One](#section-one)\n\n## Section One\n" + ("line\n" * 154)
                 _write_text(bridge, body)
@@ -312,7 +312,7 @@ class CheckToolTests(unittest.TestCase):
 
         with self.subTest(case="bridge_251_with_toc_fails"):
             with tempfile.TemporaryDirectory() as tmp:
-                root = _build_valid_repo_fixture(Path(tmp))
+                root = _build_valid_repo_fixture(Path(tmp), include_quick_validate=False, include_tests=False)
                 bridge = root / "skills" / "reverse-learn" / "references" / "bridges" / "cs-to-python-web.md"
                 body = "# Bridge\n\n## Contents\n- [Section One](#section-one)\n\n## Section One\n" + ("line\n" * 245)
                 _write_text(bridge, body)
@@ -322,7 +322,7 @@ class CheckToolTests(unittest.TestCase):
         # Template budget & missing file
         with self.subTest(case="decision_card_over_80_lines"):
             with tempfile.TemporaryDirectory() as tmp:
-                root = _build_valid_repo_fixture(Path(tmp))
+                root = _build_valid_repo_fixture(Path(tmp), include_quick_validate=False, include_tests=False)
                 tpl = root / "skills" / "reverse-learn" / "templates" / "DECISION_CARD.template.md"
                 _write_text(tpl, "# Card\n" + ("line\n" * 80))
                 rc, payload = check_tool.run_checks(root, lint_only=True)
@@ -330,7 +330,7 @@ class CheckToolTests(unittest.TestCase):
 
         with self.subTest(case="missing_required_file"):
             with tempfile.TemporaryDirectory() as tmp:
-                root = _build_valid_repo_fixture(Path(tmp))
+                root = _build_valid_repo_fixture(Path(tmp), include_quick_validate=False, include_tests=False)
                 (root / "skills" / "reverse-learn" / "templates" / "SYLLABUS.template.md").unlink()
                 rc, payload = check_tool.run_checks(root, lint_only=True)
                 self.assertEqual(rc, 1, msg=payload)
@@ -351,7 +351,7 @@ class CheckToolTests(unittest.TestCase):
         for label, link_text, expected_substr in bad_links:
             with self.subTest(case=label):
                 with tempfile.TemporaryDirectory() as tmp:
-                    root = _build_valid_repo_fixture(Path(tmp))
+                    root = _build_valid_repo_fixture(Path(tmp), include_quick_validate=False, include_tests=False)
                     phase = root / "skills" / "reverse-learn" / "references" / "phases" / "02-language-bridge.md"
                     _write_text(phase, f"# Phase 2\n\nBad link: {link_text}\n")
                     rc, payload = check_tool.run_checks(root, lint_only=True)
@@ -363,7 +363,7 @@ class CheckToolTests(unittest.TestCase):
 
         with self.subTest(case="backslash_in_inline_code_does_not_mask_following_link"):
             with tempfile.TemporaryDirectory() as tmp:
-                root = _build_valid_repo_fixture(Path(tmp))
+                root = _build_valid_repo_fixture(Path(tmp), include_quick_validate=False, include_tests=False)
                 phase = root / "skills" / "reverse-learn" / "references" / "phases" / "02-language-bridge.md"
                 _write_text(phase, "# Phase 2\n\nExample `foo\\` [bad](../escape.md) `bar`\n")
                 rc, payload = check_tool.run_checks(root, lint_only=True)
@@ -371,7 +371,7 @@ class CheckToolTests(unittest.TestCase):
 
         with self.subTest(case="fenced_toc_does_not_satisfy_over_150_rule"):
             with tempfile.TemporaryDirectory() as tmp:
-                root = _build_valid_repo_fixture(Path(tmp))
+                root = _build_valid_repo_fixture(Path(tmp), include_quick_validate=False, include_tests=False)
                 bridge = root / "skills" / "reverse-learn" / "references" / "bridges" / "cs-to-python-web.md"
                 body = (
                     "# Bridge\n\n```markdown\n## Contents\n- [Fake](#fake)\n```\n\n## Real\n"
@@ -383,7 +383,7 @@ class CheckToolTests(unittest.TestCase):
 
         with self.subTest(case="dangling_or_dir_symlink_in_package_fails"):
             with tempfile.TemporaryDirectory() as tmp:
-                root = _build_valid_repo_fixture(Path(tmp))
+                root = _build_valid_repo_fixture(Path(tmp), include_quick_validate=False, include_tests=False)
                 extra_dir = root / "skills" / "reverse-learn" / "extra-link"
                 target_dir = root / "outside"
                 target_dir.mkdir(parents=True, exist_ok=True)
@@ -409,7 +409,7 @@ class CheckToolTests(unittest.TestCase):
         # Code fences and inline backticks ignored
         with self.subTest(case="links_inside_code_ignored"):
             with tempfile.TemporaryDirectory() as tmp:
-                root = _build_valid_repo_fixture(Path(tmp))
+                root = _build_valid_repo_fixture(Path(tmp), include_quick_validate=False, include_tests=False)
                 phase = root / "skills" / "reverse-learn" / "references" / "phases" / "02-language-bridge.md"
                 _write_text(
                     phase,
@@ -440,7 +440,7 @@ class CheckToolTests(unittest.TestCase):
         for label, raw in bad_evals:
             with self.subTest(case=label):
                 with tempfile.TemporaryDirectory() as tmp:
-                    root = _build_valid_repo_fixture(Path(tmp))
+                    root = _build_valid_repo_fixture(Path(tmp), include_quick_validate=False, include_tests=False)
                     _write_text(root / "skills" / "reverse-learn" / "evals" / "evals.json", raw)
                     rc, payload = check_tool.run_checks(root, lint_only=True)
                     self.assertEqual(rc, 1, msg=f"{label}: {payload}")
@@ -508,6 +508,41 @@ class CheckToolTests(unittest.TestCase):
                 self.assertFalse(payload["data"]["checks"]["unittest"]["fast"])
                 marker = (root / "tests" / "fast_marker.txt").read_text(encoding="utf-8")
                 self.assertEqual(marker, "UNSET")
+
+        with self.subTest(case="full_mode_splits_benchmark_module_after_concurrent_pool"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = _build_valid_repo_fixture(Path(tmp), include_quick_validate=False)
+                _write_text(
+                    root / "tests" / "test_sample.py",
+                    "import os, pathlib, time, unittest\n\n"
+                    "class SampleTests(unittest.TestCase):\n"
+                    "    def test_order(self):\n"
+                    "        base = pathlib.Path(__file__).parent\n"
+                    "        (base / 'sample_env.txt').write_text(os.environ.get('RL_FAST_CHECK', 'UNSET'), encoding='utf-8')\n"
+                    "        time.sleep(0.05)\n"
+                    "        (base / 'sample_done.txt').write_text(str(time.monotonic_ns()), encoding='utf-8')\n"
+                    "        self.assertTrue(True)\n",
+                )
+                _write_text(
+                    root / "tests" / "test_rl_recon.py",
+                    "import os, pathlib, time, unittest\n\n"
+                    "class ReconStubTests(unittest.TestCase):\n"
+                    "    def test_order(self):\n"
+                    "        base = pathlib.Path(__file__).parent\n"
+                    "        (base / 'recon_start.txt').write_text(str(time.monotonic_ns()), encoding='utf-8')\n"
+                    "        (base / 'recon_env.txt').write_text(os.environ.get('RL_FAST_CHECK', 'UNSET'), encoding='utf-8')\n"
+                    "        self.assertTrue(True)\n",
+                )
+                with mock.patch.dict(os.environ, {"RL_FAST_CHECK": "1"}):
+                    rc, payload = check_tool.run_checks(root, fast=False, lint_only=False)
+                self.assertEqual(rc, 0, msg=payload)
+                self.assertFalse(payload["data"]["checks"]["unittest"]["fast"])
+                self.assertEqual(payload["data"]["checks"]["unittest"]["modules_run"], 2)
+                self.assertEqual((root / "tests" / "sample_env.txt").read_text(encoding="utf-8"), "UNSET")
+                self.assertEqual((root / "tests" / "recon_env.txt").read_text(encoding="utf-8"), "UNSET")
+                sample_done = int((root / "tests" / "sample_done.txt").read_text(encoding="utf-8"))
+                recon_start = int((root / "tests" / "recon_start.txt").read_text(encoding="utf-8"))
+                self.assertGreaterEqual(recon_start, sample_done)
 
         with self.subTest(case="failing_unittest_returns_exit_1"):
             with tempfile.TemporaryDirectory() as tmp:
