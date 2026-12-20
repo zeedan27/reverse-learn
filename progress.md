@@ -614,3 +614,32 @@
   - **`Local Checks`: `PASS`** (Windows host, `Python 3.14.2`, full + fast canonical gates, `49/49` tests, Round 2 interdiff `0` findings).
   - **`Target Acceptance`: `NOT PERFORMED`** (live GitHub Actions `ubuntu-latest` + `windows-latest` CI, global skill installation, and **Co-Pilot Live Verification** on a real portfolio repo pending Ask-First Steps `5.4`–`5.5`).
 - **Status:** Slice 5.3 Complete — **STOPPED before Ask-First Step 5.4** (Remote CI push & Global Skill Install require explicit user approval).
+
+---
+
+## Cycle 1 — Phase 5, Slice 5.4: User-Approved Remote CI Verification & Global Skill Installation (2026-12-21)
+- **Ask-First Gate & Deploy Rule Pre-Check:**
+  - Verified `git status` clean (`6c50611`) and `.gitignore` excludes `.env`, `.env.*` (`!.env.example`), `.tmp/`, and `.reverse-learn/`.
+  - Obtained explicit user approval for: (a) creating private GitHub repo `zeedan27/reverse-learning-skill` and pushing `master` to verify live cross-OS CI, and (b) installing `reverse-learn` globally via `python tools/install.py --target all --mode link --verify`.
+- **5.4a Live Cross-OS GitHub Actions CI & Self-Anneal (`Python 3.10` Parity Fix):**
+  - Created private repo `https://github.com/zeedan27/reverse-learning-skill` and pushed `master` (`6c50611`).
+  - **Self-Anneal Record (`Run 50668027214` → Fixed in `2ff3ef0`):**
+    - *Symptom:* `Verify (ubuntu-latest, Python 3.13)` (`18s`) and `Verify (windows-latest, Python 3.13)` (`48s`) passed, while both `Python 3.10` legs failed `tests/test_rl_verify_cite.py:649` (`deep.json`, 1,200 nested lists) with `ERR_CORRUPT_STATE` (`maximum recursion depth exceeded while decoding a JSON array`).
+    - *Root Cause:* `rl_tool.py:run_verify_cite` ran a `json.loads()` pre-pass before the iterative `_extract_json_citations()` walker. On Python `3.10`, CPython's C `_json` checks `sys.getrecursionlimit()` (`1000`), failing at ~990 levels before reaching `_extract_json_citations()`, whereas Python `3.12+` uses a larger C-stack limit.
+    - *Fix + Seam Regression Test:* Updated `architecture/cli-engine.md` §5.4 first; upgraded `_extract_json_citations()` in `skills/reverse-learn/scripts/rl_tool.py` into a single-pass strict RFC 8259 iterative parser with per-object duplicate-key rejection (`seen_keys` + `object_pairs_hook`) and an explicit `MAX_JSON_NESTING_DEPTH = 4096` cap, removing the redundant `json.loads()` pre-pass; added direct duplicate-key and `MAX_JSON_NESTING_DEPTH + 1` boundary assertions in `tests/test_rl_verify_cite.py`. Verified locally with full `python tools/check.py` (`exit 0`, `ok: true`, `9/9` modules) and pushed `2ff3ef0`.
+    - *Prevention:* Documented deterministic single-pass iterative JSON parsing & `MAX_JSON_NESTING_DEPTH = 4096` in `architecture/cli-engine.md` §5.4; cross-OS Python `3.10` + `3.13` CI guards against version-specific stdlib regressions on every push/PR.
+  - **Live CI Run `50668544876` (`2ff3ef0`, All 4/4 Matrix Legs Passed):**
+    - `Verify (ubuntu-latest, Python 3.10)`: **PASS** (`28s`)
+    - `Verify (ubuntu-latest, Python 3.13)`: **PASS** (`19s`)
+    - `Verify (windows-latest, Python 3.10)`: **PASS** (`1m18s`)
+    - `Verify (windows-latest, Python 3.13)`: **PASS** (`42s`)
+  - *Branch Protection Note:* For future PR workflows on `master`, enable GitHub branch protection requiring the `Verify` status checks to pass before merge (private repo; manual GitHub Settings toggle or `gh api` on user request).
+- **5.4b Global Skill Installation (`--target all --mode link --verify`):**
+  - Ran `python tools/install.py --target all --mode link --verify` → `exit 0` (`ok: true`, `verified: true`):
+    - Antigravity: `~/.gemini/config/skills/reverse-learn` (`status: "installed"`, `link_type: "symlink"`, `verified: true`).
+    - Claude Code: `~/.claude/skills/reverse-learn` (`status: "installed"`, `link_type: "symlink"`, `verified: true`).
+  - Re-verified idempotency after `2ff3ef0` → `exit 0` (`status: "unchanged"`, `verified: true` for both hosts).
+- **Verification Split:**
+  - **`Local Checks`: `PASS`** (Windows host, `Python 3.14.2`, full `python tools/check.py` `exit 0`, global link installs verified on both hosts).
+  - **`Target Acceptance`: `PARTIAL`** — GitHub Actions cross-OS CI (`ubuntu-latest` + `windows-latest` × `Python 3.10` & `3.13`): **`VERIFIED`** (`Run 50668544876`). Live host skill discovery & real portfolio repo Phase `00` + `01` smoke run + post-deploy rollback check: **`NOT PERFORMED`** (pending Step `5.5` **Co-Pilot Live Verification**).
+- **Status:** Slice 5.4 Complete — Ready for **Step 5.5 (Co-Pilot Live Verification & Post-Deploy Rollback Check)**.

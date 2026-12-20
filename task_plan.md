@@ -305,7 +305,7 @@
   - Dispatch a fresh-context, strictly read-only **Pre-Gate 2 Adversarial Reviewer** against the Phase 5 diff (`.github/workflows/ci.yml`, `architecture/tooling-and-ci.md`, Gate 2 evidence) **plus a Blind Pass** on the CI workflow and release/rollback scripts (pinned diff only — no session framing).
   - Resolve any `CRITICAL`/`HIGH`/`MEDIUM` findings, re-verify `python tools/check.py` (`exit 0`), and clean up any `.tmp/review-*.patch` files.
 
-- [ ] **5.4 Deploy Rule: User-Approved Remote CI Verification & Global Skill Installation (Ask First):**
+- [x] **5.4 Deploy Rule: User-Approved Remote CI Verification & Global Skill Installation (Ask First):**
   - **Ask First before any remote push or global host write (`references/skills-and-safety.md` §1):** Verify `git status` is clean and `.gitignore` excludes secrets, then ask explicit user approval for:
     - **(a) GitHub Remote & Cross-OS CI Run:** Connect/create the GitHub remote (if none configured), push committed code via `git push`, verify the live GitHub Actions workflow passes green on both `ubuntu-latest` and `windows-latest`, and note branch-protection enforcement for PR merges. *(If user defers remote push, record GitHub CI Target Acceptance honestly as `NOT PERFORMED (user deferred remote push)`.)*
     - **(b) Global Skill Install:** Run user-approved `python tools/install.py --target <antigravity|claude|all> --mode <link|copy> --verify` to install `reverse-learn` into global discovery root(s) (`~/.gemini/config/skills/reverse-learn` and/or `~/.claude/skills/reverse-learn`).

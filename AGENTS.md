@@ -10,7 +10,7 @@ You are the **System Pilot**. Build deterministic, self-healing, production-grad
 - Tier: T1 Production (Local Headless CLI & Cross-Agent Skill Package; UI/Cloud layers right-sized per `findings.md`)
 - Stack: Python >= 3.10 stdlib (`rl_tool.py`, `tools/install.py`, `tools/check.py`, `unittest`) + Git >= 2.25 (`git worktree`) + Portable Markdown `SKILL.md` package (`skills/reverse-learn/`)
 - Core Commands: check `python tools/check.py` (`check:fast` `python tools/check.py --fast`) | typecheck `python -m compileall -q skills/ tools/ tests/` | build `PYTHONPATH=.agents/skills/skill-creator python -m scripts.package_skill skills/reverse-learn .tmp/dist` | test `python -m unittest discover -s tests -p "test_*.py" -v` | lint `python tools/check.py --lint-only`
-- Current Cycle & Phase: Cycle 1 — Phase 5, Slice 5.3 Complete (Ready for Ask-First Step 5.4 Remote CI & Global Skill Install)
+- Current Cycle & Phase: Cycle 1 — Phase 5, Slice 5.4 Complete (Ready for Step 5.5 Co-Pilot Live Verification & Post-Deploy Rollback Check)
 
 ## Precedence Hierarchy
 1. This file (`AGENTS.md`)
