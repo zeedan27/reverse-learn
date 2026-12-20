@@ -1,3 +1,5 @@
+![reverse-learn banner](docs/banner.jpg)
+
 # reverse-learn
 
 Turn a user-owned, AI-built software repository into an active, citation-verified CS-to-Production study course, end-to-end workflow tracer, isolated `git worktree` Break & Fix lab, and 3-layer technical interview defense simulator for **Google Antigravity** and **Claude Code**.
@@ -93,6 +95,8 @@ Open any repository you own in Antigravity or Claude Code and prompt:
 ## Architecture
 
 ![reverse-learn system architecture](docs/architecture.svg)
+
+*`Host Coding Agent` invokes `SKILL.md` (loading one active phase runbook at a time), which delegates deterministic repo scanning, citation verification, isolated `git worktree` Break & Fix sandboxes, and cross-repo Leitner mastery state to `rl_tool.py` without mutating the parent repository.*
 
 ## Repository Layout & Deterministic CLI
 
