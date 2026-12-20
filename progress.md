@@ -674,4 +674,5 @@
 - **Gate 2 & Definition of Done Verification Split:**
   - **`Local Checks`: `PASS`** (Windows host, `Python 3.14.2`, `Git 2.52.0.windows.1`, fresh `python tools/check.py` full + `--fast` + `compileall`, `49/49` tests green, `gitleaks` clean, `0` workstation-local paths in `HEAD`, `0` Guard-the-Bar loosenings).
   - **`Target Acceptance`: `VERIFIED`** (GitHub Actions cross-OS CI `ubuntu-latest` + `windows-latest` × `Python 3.10` & `3.13` `Run 50668544876`, live Antigravity + Claude Code global symlink installs & host discovery, live Phase `00` + `01` + `sandbox` smoke run on real portfolio repo `apigraft`, and live post-deploy rollback roundtrip).
+- **Remote Repo Rename:** Renamed GitHub repository from `zeedan27/reverse-learning-skill` to `zeedan27/reverse-learn` (`origin` updated via `gh repo rename reverse-learn --yes`) and synced `README.md` + `architecture/maintenance.md`.
 - **Status:** **Cycle 1 — Phase 5 Complete (Gate 2 Satisfied — STOPPED for Final User Sign-Off & `/learn`)**.

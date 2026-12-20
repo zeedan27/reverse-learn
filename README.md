@@ -42,7 +42,7 @@ Where state is stored:
 ### 1. `npx skills` (once published to GitHub)
 
 ```bash
-npx skills add <owner>/<repo> --skill reverse-learn
+npx skills add zeedan27/reverse-learn --skill reverse-learn
 ```
 
 ### 2. Local Installer (`tools/install.py`)

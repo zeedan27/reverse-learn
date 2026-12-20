@@ -26,7 +26,7 @@
    ```
 2. **GitHub Distribution (`npx skills`):**
    ```bash
-   npx skills add zeedan27/reverse-learning-skill --skill reverse-learn
+   npx skills add zeedan27/reverse-learn --skill reverse-learn
    ```
 3. **Portable `.skill` Archive (`skill-creator` Packager):**
    ```bash
