@@ -1889,9 +1889,15 @@ def _parse_structured_citation(raw_value: str, line_no: int) -> dict[str, Any]:
     )
 
 
+MAX_JSON_NESTING_DEPTH = 4096
+
+
 def _extract_json_citations(raw_text: str) -> list[dict[str, Any]]:
-    """Iteratively walk JSON via raw_decode preserving exact 1-based line numbers (no recursion limit)."""
-    decoder = json.JSONDecoder(parse_constant=_reject_json_constant)
+    """Iteratively parse & walk strict RFC 8259 JSON via raw_decode preserving 1-based line numbers."""
+    decoder = json.JSONDecoder(
+        parse_constant=_reject_json_constant,
+        object_pairs_hook=_reject_duplicate_json_keys,
+    )
     n = len(raw_text)
     pos = 0
     line_no = 1
@@ -1924,12 +1930,12 @@ def _extract_json_citations(raw_text: str) -> list[dict[str, Any]]:
             "check_tag": False,
         }
 
-    # Explicit stack entries: [kind, mode, state]
-    # kind: "value" (state=None), "obj" (state="key"|"after_val"), "arr" (state="item"|"after_val")
+    # Explicit stack entries: [kind, mode, state] (or [kind, mode, state, seen_keys] for "obj")
+    # kind: "value" (state=None), "obj" (state="start"|"key"|"after_val"), "arr" (state="start"|"after_val")
     stack: list[list[Any]] = [["value", "normal", None]]
     while stack:
         frame = stack[-1]
-        kind, mode, state = frame
+        kind, mode, state = frame[0], frame[1], frame[2]
         _skip_ws()
         if pos >= n:
             raise RLToolError("ERR_CORRUPT_STATE", "Unexpected end of JSON artifact.", exit_code=2)
@@ -1950,6 +1956,10 @@ def _extract_json_citations(raw_text: str) -> list[dict[str, Any]]:
                     key, key_end = decoder.raw_decode(raw_text, pos)
                 except (json.JSONDecodeError, ValueError) as exc:
                     raise RLToolError("ERR_CORRUPT_STATE", f"Malformed JSON object key: {exc}", exit_code=2) from exc
+                seen_keys: set[str] = frame[3]
+                if key in seen_keys:
+                    raise RLToolError("ERR_CORRUPT_STATE", f"Duplicate JSON key: {key!r}", exit_code=2)
+                seen_keys.add(key)
                 _advance(key_end)
                 _skip_ws()
                 if pos >= n or raw_text[pos] != ":":
@@ -2010,8 +2020,14 @@ def _extract_json_citations(raw_text: str) -> list[dict[str, Any]]:
                 found.append(_invalid_field_entry(val, detail, start_line))
                 _advance(end_pos)
                 continue
+            if len(stack) >= MAX_JSON_NESTING_DEPTH:
+                raise RLToolError(
+                    "ERR_CORRUPT_STATE",
+                    f"Excessively nested JSON artifact (exceeds {MAX_JSON_NESTING_DEPTH} levels).",
+                    exit_code=2,
+                )
             _advance(pos + 1)
-            stack.append(["obj", "normal", "start"])
+            stack.append(["obj", "normal", "start", set()])
         elif ch == "[":
             if mode in ("citation", "citations_item"):
                 try:
@@ -2026,6 +2042,12 @@ def _extract_json_citations(raw_text: str) -> list[dict[str, Any]]:
                 found.append(_invalid_field_entry(val, detail, start_line))
                 _advance(end_pos)
                 continue
+            if len(stack) >= MAX_JSON_NESTING_DEPTH:
+                raise RLToolError(
+                    "ERR_CORRUPT_STATE",
+                    f"Excessively nested JSON artifact (exceeds {MAX_JSON_NESTING_DEPTH} levels).",
+                    exit_code=2,
+                )
             item_mode = "citations_item" if mode == "citations" else "normal"
             _advance(pos + 1)
             stack.append(["arr", item_mode, "start"])
@@ -2288,18 +2310,15 @@ def run_verify_cite(
         else:
             md_lines = []
             try:
-                json.loads(
-                    raw_text,
-                    parse_constant=_reject_json_constant,
-                    object_pairs_hook=_reject_duplicate_json_keys,
-                )
-            except (json.JSONDecodeError, ValueError, RecursionError) as exc:
-                raise RLToolError(
-                    "ERR_CORRUPT_STATE",
-                    f"Malformed or excessively nested JSON in artifact {art_rel}: {exc}. Fix the JSON syntax in {art_rel} and re-run 'verify-cite'.",
-                    exit_code=2,
-                ) from exc
-            citations = _extract_json_citations(raw_text)
+                citations = _extract_json_citations(raw_text)
+            except RLToolError as exc:
+                if exc.code == "ERR_CORRUPT_STATE":
+                    raise RLToolError(
+                        "ERR_CORRUPT_STATE",
+                        f"Malformed or excessively nested JSON in artifact {art_rel}: {exc.message} Fix the JSON syntax in {art_rel} and re-run 'verify-cite'.",
+                        exit_code=2,
+                    ) from exc
+                raise
 
         for cite in citations:
             checked_count += 1

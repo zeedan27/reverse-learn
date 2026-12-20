@@ -706,6 +706,17 @@ class VerifyCiteCLITests(unittest.TestCase):
                 rl_tool._extract_json_citations('{"\\u123": 1}')
             self.assertEqual(ctx_key.exception.code, "ERR_CORRUPT_STATE")
 
+            with self.assertRaises(rl_tool.RLToolError) as ctx_dup:
+                rl_tool._extract_json_citations('{"a": 1, "a": 2}')
+            self.assertEqual(ctx_dup.exception.code, "ERR_CORRUPT_STATE")
+
+            with self.assertRaises(rl_tool.RLToolError) as ctx_depth:
+                rl_tool._extract_json_citations(
+                    ("[" * (rl_tool.MAX_JSON_NESTING_DEPTH + 1))
+                    + ("]" * (rl_tool.MAX_JSON_NESTING_DEPTH + 1))
+                )
+            self.assertEqual(ctx_depth.exception.code, "ERR_CORRUPT_STATE")
+
             huge_entries = rl_tool._extract_json_citations('{"citations": "' + ("x" * 500) + '"}')
             self.assertEqual(len(huge_entries), 1)
             self.assertEqual(len(huge_entries[0]["raw_citation"]), 259)
