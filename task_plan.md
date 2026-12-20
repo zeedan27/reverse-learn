@@ -310,7 +310,7 @@
     - **(a) GitHub Remote & Cross-OS CI Run:** Connect/create the GitHub remote (if none configured), push committed code via `git push`, verify the live GitHub Actions workflow passes green on both `ubuntu-latest` and `windows-latest`, and note branch-protection enforcement for PR merges. *(If user defers remote push, record GitHub CI Target Acceptance honestly as `NOT PERFORMED (user deferred remote push)`.)*
     - **(b) Global Skill Install:** Run user-approved `python tools/install.py --target <antigravity|claude|all> --mode <link|copy> --verify` to install `reverse-learn` into global discovery root(s) (`~/.gemini/config/skills/reverse-learn` and/or `~/.claude/skills/reverse-learn`).
 
-- [ ] **5.5 Co-Pilot Live Verification (`references/review-and-quality.md` §8) & Post-Deploy Rollback Check:**
+- [x] **5.5 Co-Pilot Live Verification (`references/review-and-quality.md` §8) & Post-Deploy Rollback Check:**
   - Execute the **Co-Pilot Live Verification Checklist** (`findings.md` §3.2) with the user on the real host environment:
     | Boundary | User Action on Live Host | Expected Host/CLI Behavior | Live Evidence Inspected by Agent |
     |---|---|---|---|

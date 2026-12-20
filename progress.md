@@ -643,3 +643,24 @@
   - **`Local Checks`: `PASS`** (Windows host, `Python 3.14.2`, full `python tools/check.py` `exit 0`, global link installs verified on both hosts).
   - **`Target Acceptance`: `PARTIAL`** — GitHub Actions cross-OS CI (`ubuntu-latest` + `windows-latest` × `Python 3.10` & `3.13`): **`VERIFIED`** (`Run 50668544876`). Live host skill discovery & real portfolio repo Phase `00` + `01` smoke run + post-deploy rollback check: **`NOT PERFORMED`** (pending Step `5.5` **Co-Pilot Live Verification**).
 - **Status:** Slice 5.4 Complete — Ready for **Step 5.5 (Co-Pilot Live Verification & Post-Deploy Rollback Check)**.
+
+---
+
+## Cycle 1 — Phase 5, Slice 5.5: Co-Pilot Live Verification & Post-Deploy Rollback Check (2026-12-21)
+- **Co-Pilot Live Verification Checklist (`references/review-and-quality.md` §8 & `findings.md` §3.2):**
+  - **Boundary 1 — Host Skill Discovery (`Antigravity` + `Claude Code`):**
+    - `python tools/install.py --target all --mode link --verify` → `exit 0` (`ok: true`, `verified: true`) for both `~/.gemini/config/skills/reverse-learn` (`antigravity`, `symlink`) and `~/.claude/skills/reverse-learn` (`claude`, `symlink`).
+    - Confirmed `reverse-learn` appears in Antigravity's live `<skills>` registry with zero frontmatter/path errors, and user confirmed live host discovery (`"it shows."`).
+  - **Boundary 2 — Real Portfolio Repo Phase `00` + `01` Smoke Run (`apigraft`, via globally installed `~/.gemini/config/skills/reverse-learn/scripts/rl_tool.py` + isolated `--home-dir`):**
+    - Baseline `git status --porcelain`: clean (`0` bytes).
+    - `state show` → `exit 0` (`initialized: false`); `state init --mode standard` → `exit 0` (`ok: true`, `repo_name: "apigraft"`).
+    - `recon` → `exit 0` (`ok: true`), `recon.json` = `6,102` bytes (`<= 24,576`, `truncated: false`), `files_scanned: 106`, `total_loc: 68,321` (`56` TypeScript files, `45` git commits), `env_example_keys` extracted `11` key names only from `.env.example`, `secret_files_present_unopened: []`, `.reverse-learn/` added to `.git/info/exclude`, and parent `git status --porcelain` stayed byte-for-byte identical.
+    - Generated cited `.reverse-learn/GOLDEN_PATHS.md` (`src/cli.ts`, `src/cli-commands.ts`, `src/contracts/envelopes.ts`, `tsconfig.json`) and ran `verify-cite --require-citations --check-tags` → `exit 0` (`ok: true`, `files_scanned: 1`, `checked_count: 7`, `broken_count: 0`) + `state update --phase 1 --add-golden-path cli-dispatch-envelope` (`exit 0`, `current_phase: 1`).
+    - Live sandbox lifecycle (`sandbox create --lab-id copilot-smoke` → mutate `sandbox/src/cli.ts` → `sandbox status` → `sandbox reset` → `sandbox remove` → idempotent 2nd `sandbox remove`): all `exit 0`; `.reverse-learn/sandbox/.git` verified as a regular worktree pointer file; parent `git status --porcelain` stayed byte-for-byte identical throughout; `git worktree list` restored to `1` worktree.
+- **Post-Deploy Rollback Procedure Verified Live:**
+  - **Target Portfolio Repo Rollback (`apigraft`):** Removed `.reverse-learn/` and restored `.git/info/exclude` cleanly; verified `RL_DIR_REMOVED=True`, `FINAL_PARENT_GIT_STATUS_IDENTICAL=True`, and `.tmp/copilot-home` deleted (`COPILOT_HOME_CLEANED=True`).
+  - **Global Skill Install Rollback Roundtrip:** Ran `python tools/install.py --target all --uninstall` → `exit 0` (`ok: true`, both `~/.gemini/config/skills/reverse-learn` and `~/.claude/skills/reverse-learn` removed, source `skills/reverse-learn/SKILL.md` intact), then immediately restored via `python tools/install.py --target all --mode link --verify` → `exit 0` (`ok: true`, `verified: true` for both hosts).
+- **Verification Split:**
+  - **`Local Checks`: `PASS`** (Windows host, `Python 3.14.2`, `Git 2.52.0.windows.1`, full `python tools/check.py` `exit 0`, zero working-tree pollution).
+  - **`Target Acceptance`: `VERIFIED`** — GitHub Actions cross-OS CI (`ubuntu-latest` + `windows-latest` × `Python 3.10` & `3.13`, `Run 50668544876`), live Antigravity + Claude Code global link installs & host discovery, live Phase `00` + `01` + `sandbox` smoke run on real portfolio repo (`apigraft`), and live post-deploy rollback roundtrip all verified.
+- **Status:** Slice 5.5 Complete — Ready for **Step 5.6 (Finalize `architecture/maintenance.md`, Handoff Sync & Gate 2 Sign-Off)**.
