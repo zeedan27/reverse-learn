@@ -278,4 +278,29 @@
   - `RL_FAST_CHECK=1 python -m unittest discover -s tests -p "test_*.py" -v` → `Ran 33 tests in 55.119s — OK (skipped=1)` (`exit 0`).
   - `python -m compileall -q skills/ tests/` → `exit 0`.
 - **Status:** Slice 3.7 Complete — Ready for Slice 3.8 (`tools/check.py`).
-- **Commit:** `feat(skill): add CS-to-stack bridges, production pillars, resource registry, and evals` (this commit).
+- **Commit:** `feat(skill): add CS-to-stack bridges, production pillars, resource registry, and evals` (`1d2f9ae`).
+
+---
+
+## Cycle 1 — Phase 3, Slice 3.8: Canonical Quality Gate (`tools/check.py`) (2026-12-20)
+- **Artifacts Created/Updated:**
+  - `architecture/tooling-and-ci.md` (Layer 1 SOP: checks `(1)`–`(5)`, `--fast` vs. `--lint-only` vs. `full`, JSON envelopes/exit codes `0`/`1`/`2`, `7s`/`45s` fast timeouts fitting `.agents/hooks.json`'s `60s` stop hook, `180s` full test-runner exception to `rl_tool.py`'s `INV-03` `15s` git bound, and Slice 3.9 `install.py` contract summary).
+  - `tools/check.py` (Python `>= 3.10` stdlib only; `frontmatter` + `quick_validate.py`, `package_layout_and_budgets`, `evals_schema`, `markdown_links`, `compileall`, `unittest`).
+  - `tests/test_check_tool.py` (`5` seam/fixture test methods with literal expected values; zero recursive full-repo `check.py` invocations).
+  - `task_plan.md`, `progress.md`, `AGENTS.md`.
+- **Two-Way-Door Ruling:**
+  - `Ruling:` Run top-level `tests/test_*.py` modules concurrently (`ThreadPoolExecutor(max_workers=min(4, len(test_files)))`) under `--fast` (`RL_FAST_CHECK=1`, `7s + 7s + 45s = 59s < 60s` stop-hook timeout), and sequentially without `RL_FAST_CHECK` in full mode (`timeout=180`) — *why:* fits `.agents/hooks.json` `typecheck-at-stop` `timeout: 60` without dropping any unit/seam tests while keeping the 5,000-file latency benchmark uncontended — *cost if wrong:* low (single function `_check_unittest`, falls back cleanly when nested tests exist).
+- **TDD Cycle:**
+  - RED verified: `Ran 5 tests in 0.189s — FAILED (failures=1, errors=4)` (`tools/check.py` absent).
+  - Initial GREEN: `tests/test_check_tool.py` `5/5` passed (`12.103s`); `check.py --lint-only` `exit 0` (`18` files, `6` evals, `76` links); `check.py --fast` `exit 0` (`22.66s`); full `check.py` `exit 0` (`84.76s`).
+- **Adversarial Read-Only Review (`Contract Adversarial Reviewer`, 2 Rounds, All Findings Closed):**
+  - **Round 1 (`0` CRITICAL, `0` HIGH, `7` MEDIUM, `2` LOW — All Closed):** tightened `--fast` subprocess timeout budget; checked `_is_reparse_or_symlink` before `is_file()` + ancestor `skills/` check + `_is_within_root(skill_dir, root)`; documented test-runner `180s` divergence from `INV-03`; decoded `\xXX`/`\uXXXX`/`\UXXXXXXXX` escapes in `_parse_yaml_quoted_double`; fixed CommonMark §6.1 backslash handling inside `_mask_inline_code_spans`; hardened YAML frontmatter (column-0 closing `---`, block-scalar inline comments, strict nested mapping lines); separated missing-file vs. escaping-root diagnostics with `try/except (OSError, RuntimeError)`; masked fenced code blocks in `_has_toc_with_anchor`; truncated/redacted `OSError`/`TimeoutExpired` messages; added regression tests for all gaps including concurrent `--fast` modules.
+  - **Round 2 (`send_message` interdiff re-review):** all 9 Round 1 findings graded `closed`; closed both `LOW` notes (removed duplicate `subTest` block in `tests/test_check_tool.py`; aligned `7s` fast timeout text in `architecture/tooling-and-ci.md` lines 44 & 65) and bumped `SUBPROCESS_TIMEOUT_FAST_MODULE` `30s -> 45s` (`SUBPROCESS_TIMEOUT_SHORT_FAST` `10s -> 7s`) after concurrent live stop-hook contention hit `30s`.
+- **Guard-the-Bar:** Zero `.skip`, deleted assertions, weakened thresholds, unowned suppressions, stubs, or `TODO`/`FIXME` entries.
+- **Fresh Verification Evidence:**
+  - `python -m unittest tests/test_check_tool.py -v` → `Ran 5 tests in 18.631s — OK` (`exit 0`). *(Before deduping the duplicate YAML subTest block; full check below ran after dedup.)*
+  - `python tools/check.py --fast` → `FAST_CHECK_RC=0 TIME=35.76s` (`ok: true`, `18` files, `6` evals, `76` links, `quick_validate: "passed"`, `5` concurrent modules).
+  - `python tools/check.py` (full) → `FULL_CHECK_RC=0 TIME=95.55s` (`ok: true`, `18` files, `6` evals, `76` links, `quick_validate: "passed"`, `5` sequential modules incl. 5,000-file `<= 5.0s` latency benchmark).
+  - `.agents/hooks.json` `typecheck-at-stop` live activation verified: invokes `python tools/check.py --fast` automatically and emits structured JSON diagnostics on failure.
+- **Status:** Slice 3.8 Complete — **STOPPED at Slice-Batch Checkpoint 4 (Slices 3.7–3.8)** awaiting approval to start Slice 3.9 (`tools/install.py`).
+- **Commit:** `feat(tools): add canonical tools/check.py quality gate and tooling SOP` (this commit).

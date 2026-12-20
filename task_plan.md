@@ -65,7 +65,7 @@
   - Inspect `git status` and `git diff --staged` (confirming zero secrets, zero leaked home paths, and zero code in `skills/` or `tools/`), stage **named Phase 0–2 docs/config files only** (never `git add .`), and create a clean baseline Conventional Commit so Phase 3 starts from a valid `HEAD`.
   - Log all handshake evidence in `progress.md`, update `AGENTS.md` `Current Cycle & Phase`, and **STOP at Phase 2 Checkpoint** awaiting explicit user sign-off before reading Phase 3 skills and expanding Phase 3.
 
-## Phase 3: Organization — 3-Layer Build (In Progress — Slice 3.7 Complete, Ready for Slice 3.8)
+## Phase 3: Organization — 3-Layer Build (In Progress — Slice 3.8 Complete, Ready for Slice 3.9)
 > **Loaded Skills & References Before Planning:** `scope/SKILL.md`, `references/stack-matrix.md`, `references/spec-and-convergence.md`, `references/review-and-quality.md`, `references/caching-and-scaling.md`, `references/ai-and-agents.md`, `references/skills-and-safety.md`, `test-driven-development/SKILL.md` (+ `writing-good-tests.md`), `requesting-code-review/SKILL.md` (+ `code-reviewer.md`), `verification-before-completion/SKILL.md`, `systematic-debugging/SKILL.md`, and `.agents/skills/skill-creator/SKILL.md` (+ `references/schemas.md`, `scripts/quick_validate.py`, `scripts/package_skill.py`).
 > *(Stack-conditional `supabase`, `stripe-best-practices`, Layer 6/9/10, and Layer 1 UI skills are `N/A` per `findings.md`. Conditional `subagent-driven-development` is omitted for this T1 sequential `1–2`-slice batch build so active skill count stays at `6` and `rl_tool.py` / `task_plan.md` edits never collide.)*
 > **Execution Guardrails:** Update governing `architecture/` SOP *before* code; strict TDD (`write failing test -> verify fail -> implement -> verify pass -> refactor -> Guard-the-Bar & fresh read-only adversarial review -> flush task_plan.md/progress.md -> named-file commit`); `<= 2` code files per slice (`<= 5` ceiling); pause at **Slice-Batch Checkpoints** every `1–2` slices; zero mutations to real `~/.reverse-learn/`, `~/.gemini/`, or `~/.claude/` during tests.
@@ -196,11 +196,11 @@
   4. `compileall` syntax error fixture fails (`exit 1`); `quick_validate.py` invoked with `PYTHONUTF8=1` passes on Windows and POSIX.
   5. Full `python tools/check.py` and `python tools/check.py --fast` run cleanly end-to-end (`exit 0`).
 - **Steps:**
-  - [ ] Write `architecture/tooling-and-ci.md` SOP (checks `(1)`–`(5)`, `--fast` vs `--lint-only`, `install.py` contract).
-  - [ ] Write failing `tests/test_check_tool.py` and verify RED.
-  - [ ] Implement `tools/check.py`; verify `python tools/check.py` and `python tools/check.py --fast` GREEN.
-  - [ ] Run Guard-the-Bar + fresh read-only adversarial review; fix findings.
-  - [ ] Flush `task_plan.md` (`[x]`), `progress.md`, named-file commit, and **STOP at Slice-Batch Checkpoint 4** (Slices `3.7`–`3.8`).
+  - [x] Write `architecture/tooling-and-ci.md` SOP (checks `(1)`–`(5)`, `--fast` vs `--lint-only`, `install.py` contract).
+  - [x] Write failing `tests/test_check_tool.py` and verify RED.
+  - [x] Implement `tools/check.py`; verify `python tools/check.py` and `python tools/check.py --fast` GREEN.
+  - [x] Run Guard-the-Bar + fresh read-only adversarial review; fix findings.
+  - [x] Flush `task_plan.md` (`[x]`), `progress.md`, named-file commit, and **STOP at Slice-Batch Checkpoint 4** (Slices `3.7`–`3.8`).
 
 ### Slice 3.9 — Cross-Host Installer (`tools/install.py`) *(One-Way Door: Blind Review Pass Required)*
 - **Files (`2` code + `1` SOP):** `architecture/tooling-and-ci.md` (update), `tools/install.py` (new), `tests/test_install_tool.py` (new).
